@@ -1,6 +1,7 @@
 'use strict';
 // Test całej aplikacji w Electronie: okładka → kafelki → plan miesięczny i roczny, ocena półroczna,
-// modyfikacja IPR (z przeniesieniem do karty), ocena kompleksowa, terminy ocen, wzory warsztatu, eksport DOCX i PDF.
+// modyfikacja IPR (z przeniesieniem do karty), ocena kompleksowa, terminy ocen, wzory warsztatu, eksport DOCX i PDF,
+// widoczność dokumentów według ról, motywy, zaszyfrowany plik z danymi.
 //   xvfb-run -a -s "-screen 0 1400x900x24" npm run test:e2e
 // SHZ_ELECTRON=<ścieżka> – inny Electron (np. 22 dla Windows 7); SHZ_E2E_SHOTS=1 – zostaw zrzuty ekranu.
 const { spawnSync } = require('child_process');
@@ -55,23 +56,49 @@ const steps = [
   step('sprawozdanie', `await go('templates'); newTemplateSheet({ templateId: 'sprawozdanie' }); await E.click('Utwórz'); await E.until(() => state.view === 'tpl' && state.assess.templateId === 'sprawozdanie');
     if (!state.assess.participantId && state.assess.data.wstep.text.includes('opieką psychologiczną')) E.ok('sprawozdanie grupy');
     await exportAssess(null, 'docx'); E.ok('eksport sprawozdania');`),
-  step('plan-pracowni', `await go('templates'); newTemplateSheet({ templateId: 'plan-pracowni' }); await E.click('Utwórz'); await E.until(() => state.view === 'tpl' && state.assess.templateId === 'plan-pracowni');
+  step('widocznosc-rol', `const psyDoc = state.assessments.find((a) => a.role === 'psycholog');
+    if (getComputedStyle(document.body).getPropertyValue('--accent').trim() === '#7048e8' && document.documentElement.dataset.accent === 'fiolet') E.ok('motyw Djina w obszarze roboczym');
+    await Shell.goHome(); if (getComputedStyle(document.body).getPropertyValue('--accent').trim() === '#a3172f') E.ok('karmin na kafelkach');
+    await Shell.setRole('multimedialna');
+    const notMine = state.assessments.filter((a) => a.role && a.role !== 'multimedialna').length + state.plans.filter((p) => p.workshopId !== 'multimedialna').length;
+    let blocked = false; try { await api.getAssessment(psyDoc.id); } catch (e) { blocked = /innej roli/.test(e.message); }
+    await go('templates'); const lib = document.querySelector('.content').textContent;
+    if (psyDoc && !notMine && blocked && !lib.includes('Ocena psychologiczna') && lib.includes('Plan pracy pracowni')) E.ok('pracownia nie widzi dokumentów psychologa');`),
+  step('plan-pracowni', `await Shell.goHome(); document.querySelectorAll('.tile')[9].click(); await E.click('Utwórz'); await E.until(() => state.view === 'tpl' && state.assess.templateId === 'plan-pracowni');
     if (state.assess.role === 'multimedialna' && state.assess.data.tematy.rows.length > 3 && state.assess.data.metody.rows.length) E.ok('plan pracy pracowni');
     await exportAssess(null, 'docx'); E.ok('eksport planu pracowni');`),
-  step('plany-roczne', `await go('templates'); newTemplateSheet({ templateId: 'plany-roczne' }); await E.click('Utwórz'); await E.until(() => state.view === 'tpl' && state.assess.templateId === 'plany-roczne');
-    await exportAssess(null, 'docx'); E.ok('zbiór rocznych planów pracowni');`),
+  step('widok-kierownika', `await saveSettings({ shell: { allDocs: true } }, true); await reloadData();
+    if (state.assessments.some((a) => a.role === 'psycholog') && state.assessments.some((a) => a.role === 'multimedialna')) E.ok('widok kierownika');
+    await go('templates'); newTemplateSheet({ templateId: 'plany-roczne' }); await E.click('Utwórz'); await E.until(() => state.view === 'tpl' && state.assess.templateId === 'plany-roczne');
+    await exportAssess(null, 'docx'); E.ok('zbiór rocznych planów pracowni');
+    await saveSettings({ shell: { allDocs: false } }, true); await Shell.setRole('psycholog');
+    if (!state.assessments.some((a) => a.role === 'multimedialna')) E.ok('psycholog nie widzi dokumentów pracowni');`),
+  step('szyfrowanie', `const before = (await api.listParticipants()).length;
+    const pw = await api.vault.generate();
+    let weak = false; try { await api.vault.export('słabe hasło'); } catch (e) { weak = true; }
+    const r = await api.vault.export(pw);
+    if (weak && r && r.participants === before && r.assessments > 5) E.ok('zapis zaszyfrowanego pliku');
+    const f = await api.vault.pick();
+    let wrong = false; try { await api.vault.open(f.token, pw.replace(/.$/, (c) => (c === 'A' ? 'B' : 'A'))); } catch (e) { wrong = /hasło/.test(e.message); }
+    const sum = await api.vault.open(f.token, pw);
+    const res = await api.vault.apply(f.token, 'replace'); await reloadData();
+    if (wrong && sum.participants === before && res.participants === before && (await api.listParticipants()).length === before) E.ok('odczyt zaszyfrowanego pliku');
+    await go('settings'); vaultExportSheet(); await E.wait(200); await E.until(() => E.btn('Zaszyfruj')); [...document.querySelectorAll('.sheet-overlay button')].find((b) => b.textContent.includes('Wygeneruj')).click(); await E.until(() => document.querySelector('.pw-code'));
+    if (/^[A-Z2-9-]{29}$/.test(document.querySelector('.pw-code').textContent)) E.ok('okno szyfrowania');`),
   step('centrum-ai', `await go('ai'); if (document.querySelector('.content').textContent.includes('Centrum AI')) E.ok('centrum AI'); console.log('E2E:' + JSON.stringify(E.log));`)
 ];
 
 const electron = process.env.SHZ_ELECTRON || require('electron');
+const d0 = new Date(); const today = `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, '0')}-${String(d0.getDate()).padStart(2, '0')}`;
+const vaultFile = path.join(out, `Sheherezada-dane-${today}.shz`);
 const r = spawnSync(electron, [root, '--no-sandbox', '--disable-gpu'], {
-  env: { ...process.env, SHZ_DATA_DIR: data, SHZ_SHOTS: shots, SHZ_EXPORT_DIR: out, SHZ_STEPS: steps.join(','), SHZ_WAIT: '400' },
+  env: { ...process.env, SHZ_DATA_DIR: data, SHZ_SHOTS: shots, SHZ_EXPORT_DIR: out, SHZ_VAULT_FILE: vaultFile, SHZ_STEPS: steps.join(','), SHZ_WAIT: '400' },
   encoding: 'utf8', timeout: 240000
 });
 const outText = `${r.stdout}\n${r.stderr}`;
 const m = /E2E:(\[.*\])/.exec(outText);
 const log = m ? JSON.parse(m[1]) : [];
-const expected = ['okładka', 'kafelki i rola', 'plan psychologa', 'eksport planu miesięcznego', 'plan roczny', 'eksport planu rocznego', 'ocena półroczna psychologa', 'eksport oceny półrocznej', 'modyfikacja IPR w karcie', 'eksport modyfikacji IPR', 'ocena kompleksowa', 'eksport oceny kompleksowej', 'terminy ocen', 'ocena psychologiczna ze wzoru', 'eksport oceny psychologicznej', 'IPR psychologa N/P/O', 'kwestionariusz oceny kompleksowej', 'eksport kwestionariusza', 'sprawozdanie grupy', 'eksport sprawozdania', 'plan pracy pracowni', 'eksport planu pracowni', 'zbiór rocznych planów pracowni', 'centrum AI'];
+const expected = ['okładka', 'kafelki i rola', 'plan psychologa', 'eksport planu miesięcznego', 'plan roczny', 'eksport planu rocznego', 'ocena półroczna psychologa', 'eksport oceny półrocznej', 'modyfikacja IPR w karcie', 'eksport modyfikacji IPR', 'ocena kompleksowa', 'eksport oceny kompleksowej', 'terminy ocen', 'ocena psychologiczna ze wzoru', 'eksport oceny psychologicznej', 'IPR psychologa N/P/O', 'kwestionariusz oceny kompleksowej', 'eksport kwestionariusza', 'sprawozdanie grupy', 'eksport sprawozdania', 'motyw Djina w obszarze roboczym', 'karmin na kafelkach', 'pracownia nie widzi dokumentów psychologa', 'plan pracy pracowni', 'eksport planu pracowni', 'widok kierownika', 'zbiór rocznych planów pracowni', 'psycholog nie widzi dokumentów pracowni', 'zapis zaszyfrowanego pliku', 'odczyt zaszyfrowanego pliku', 'okno szyfrowania', 'centrum AI'];
 
 (async () => {
   let fail = 0;
@@ -80,6 +107,12 @@ const expected = ['okładka', 'kafelki i rola', 'plan psychologa', 'eksport plan
   const files = fs.existsSync(out) ? fs.readdirSync(out) : [];
   const want = [/^Plan miesięczny – Psycholog/, /^Plan roczny – Psycholog/, /^Ocena półroczna – /, /^Modyfikacja IPR – /, /^Ocena kompleksowa – .*\.pdf$/, /^Ocena psychologiczna – .*\.docx$/, /^Kwestionariusz oceny kompleksowej – .*\.pdf$/, /^Sprawozdanie roczne z pracy – grupa.*\.docx$/, /^Plan pracy pracowni – Multimedialna – .*\.docx$/, /^Roczne plany pracowni – zbiór – \d{4}\.docx$/];
   for (const w of want) { const f = files.find((x) => w.test(x)); if (!f) fail++; console.log(f ? '✓' : '✗', 'plik', f || w); }
+  if (fs.existsSync(vaultFile)) {
+    const buf = fs.readFileSync(vaultFile);
+    const ok = buf.subarray(0, 8).toString() === 'SHZVAULT' && !buf.includes(Buffer.from('Nowak')) && !buf.includes(Buffer.from('participants'));
+    if (!ok) fail++;
+    console.log(ok ? '✓' : '✗', 'plik .shz bez jawnych danych');
+  } else { fail++; console.log('✗ brak pliku .shz'); }
   const docx = files.find((x) => /^Modyfikacja IPR.*\.docx$/.test(x));
   if (docx) {
     const xml = await (await JSZip.loadAsync(fs.readFileSync(path.join(out, docx)))).file('word/document.xml').async('string');

@@ -95,11 +95,36 @@ const roleWs = () => wsById(roleId());
 const wsShort = (w) => (w ? w.short || w.name : '');
 const scaleLabel = (v) => { const s = state.settings.scale[v]; return s ? s.label : ''; };
 
+// ───────────────────────── motyw (jak w Djinie) ─────────────────────────
+const ACCENTS = [
+  { value: 'fiolet', label: 'Fiolet', color: '#7048e8' },
+  { value: 'klasyczny', label: 'Klasyczny', color: '#007aff' },
+  { value: 'morski', label: 'Morski', color: '#0c8599' },
+  { value: 'zielony', label: 'Zielony', color: '#2f9e44' },
+  { value: 'pomarancz', label: 'Pomarańcza', color: '#e8590c' },
+  { value: 'malina', label: 'Malina', color: '#d6336c' }
+];
+function applyTheme() {
+  const ui = (state.settings && state.settings.ui) || {};
+  const root = document.documentElement;
+  if (ui.theme === 'light' || ui.theme === 'dark') root.dataset.theme = ui.theme; else delete root.dataset.theme;
+  root.dataset.accent = ACCENTS.some((a) => a.value === ui.accent) ? ui.accent : 'fiolet';
+}
+
+// ───────────────────────── widoczność dokumentów ─────────────────────────
+// Po wybraniu roli listy pokazują tylko dokumenty tej roli (proces główny filtruje plany i oceny);
+// tu – profile, wzory i wybór pracowni. Widok kierownika (Ustawienia) pokazuje wszystko.
+const allDocs = () => !roleId() || !!(state.settings.shell && state.settings.shell.allDocs);
+const ROLE_IDS = () => (state.info.roles || []).map((r) => r.id);
+const myWorkshops = () => (allDocs() || !roleWs() ? workWorkshops() : [roleWs()]);
+const myProfiles = () => (allDocs() ? state.workshops : state.workshops.filter((w) => w.id === roleId() || w.general || !ROLE_IDS().includes(w.id)));
+
 // ───────────────────────── start ─────────────────────────
 async function init() {
   state.info = await api.info();
   document.body.classList.add('platform-' + state.info.platform);
   await loadSettings();
+  applyTheme();
   await reloadData();
   state.marks.date = todayIso();
   state.marks.workshopId = roleId() || (workWorkshops()[0] || {}).id || null;
@@ -150,7 +175,7 @@ function renderSidebar() {
   const data = [
     ['participants', 'people', 'Uczestnicy', state.participants.length || null],
     ['docs', 'scan', 'Dokumenty i skany'],
-    ['workshops', 'home', 'Profile i zajęcia', workWorkshops().length || null]
+    ['workshops', 'home', 'Profile i zajęcia', myProfiles().filter((w) => !w.general).length || null]
   ];
   const ai = state.settings.ai;
   const ok = aiReady();
@@ -236,7 +261,7 @@ function emptyState(ic, title, text, btn) {
 const planPeriod = (p) => (p.type === 'day' ? dayLabel(p.from) : p.type === 'month' ? cap(monthLabel(p.from)) : p.type === 'year' ? `${cap(monthLabel(p.from))} – ${monthLabel(p.to)}` : `${fmtDate(p.from)} – ${fmtDate(p.to)}`);
 
 function viewPlans() {
-  const ws = workWorkshops();
+  const ws = myWorkshops();
   const rows = state.plans.filter((p) => !state.planFilter || p.workshopId === state.planFilter).sort((a, b) => b.from.localeCompare(a.from) || a.workshop.localeCompare(b.workshop, 'pl'));
   let body;
   if (!state.plans.length) body = emptyState('calendar', 'Utwórz pierwszy plan pracy', 'Wybierz profil (pracownię, psychologa lub logopedę) i okres – Sheherezada ułoży plan miesięczny szczegółowy albo roczny ogólny wyłącznie z zajęć zapisanych w profilu, z uwzględnieniem potrzeb grupy (na podstawie ocen).',
@@ -255,7 +280,7 @@ function viewPlans() {
         h('button', { class: 'icon-btn', title: 'Usuń', onclick: (e) => { e.stopPropagation(); sheet({ title: 'Usunąć plan?', body: h('p', null, `Plan ${PLAN_KIND[p.type].toLowerCase()} „${p.workshop}” (${planPeriod(p)}) zostanie usunięty.`), actions: [{ label: 'Anuluj' }, { label: 'Usuń', kind: 'danger', onClick: async () => { await api.removePlan(p.id); state.plans = await api.listPlans(); render(); } }] }); }, html: icon('trash', 15) })))))));
   return h('div', null,
     h('div', { class: 'toolbar' }, h('h1', null, 'Plany pracy'), h('div', { class: 'spacer' }),
-      state.plans.length ? select([{ value: '', label: 'Wszystkie profile' }, ...ws.map((w) => ({ value: w.id, label: w.name }))], state.planFilter, (v) => { state.planFilter = v; render(); }) : null,
+      state.plans.length && ws.length > 1 ? select([{ value: '', label: 'Wszystkie profile' }, ...ws.map((w) => ({ value: w.id, label: w.name }))], state.planFilter, (v) => { state.planFilter = v; render(); }) : null,
       h('button', { class: 'btn', onclick: () => newPlanSheet({ type: 'year' }) }, iconEl('plus', 14), 'Plan roczny'),
       h('button', { class: 'btn primary', onclick: () => newPlanSheet({ type: 'month' }) }, iconEl('plus', 14), 'Plan miesięczny')),
     h('div', { class: 'page' }, body));
@@ -270,9 +295,9 @@ function defaultPlanDate(type) {
 }
 
 function newPlanSheet(opts = {}) {
-  const ws = workWorkshops();
+  const ws = myWorkshops();
   if (!ws.length) return sheet({ title: 'Brak profili', body: h('p', null, 'Najpierw dodaj profil (zakładka Profile i zajęcia).'), actions: [{ label: 'OK' }] });
-  const start = [opts.workshopId, roleId(), state.planFilter].find((id) => id && wsById(id) && !wsById(id).general) || ws[0].id;
+  const start = [opts.workshopId, roleId(), state.planFilter].find((id) => id && ws.some((w) => w.id === id)) || ws[0].id;
   const d = { type: opts.type || 'month', workshopId: start, date: defaultPlanDate(opts.type || 'month'), dateTouched: false, theme: '', people: new Set(groupOf(start).map((p) => p.id)) };
   const info = h('div', { class: 'note-box' });
   const dateInput = h('input', { class: 'input full', type: 'date', value: d.date, onchange: (e) => { d.date = e.target.value; d.dateTouched = true; } });
@@ -533,8 +558,8 @@ const saveMarksSoon = debounce(async () => {
 
 function viewMarks() {
   const M = state.marks;
-  const ws = workWorkshops();
-  if (!M.workshopId || !wsById(M.workshopId)) M.workshopId = roleId() || (ws[0] || {}).id || null;
+  const ws = myWorkshops();
+  if (!M.workshopId || !ws.some((w) => w.id === M.workshopId)) M.workshopId = roleId() || (ws[0] || {}).id || null;
   const w = wsById(M.workshopId);
   const g = isSpec(w) ? null : generalWs();
   const people = groupOf(M.workshopId);
@@ -996,16 +1021,16 @@ function viewAiCenter() {
 }
 
 // ───────────────────────── WZORY WARSZTATU ─────────────────────────
-const tplForRole = (d) => !d.roles || !roleId() || d.roles.includes(roleId());
+const tplForRole = (d) => (d.scope !== 'all' || allDocs()) && (!d.roles || !roleId() || d.roles.includes(roleId()));
 
 function viewTemplates() {
   const defs = state.info.templates || [];
-  const mine = defs.filter(tplForRole), other = defs.filter((d) => !tplForRole(d));
+  const mine = defs.filter(tplForRole), other = allDocs() ? defs.filter((d) => !tplForRole(d)) : [];
   const docs = state.assessments.filter((a) => a.type === 'tpl').sort((a, b) => String(b.date).localeCompare(String(a.date)));
   const card = (d) => h('div', { class: 'tpl-card card' },
     h('div', { class: 'tpl-ic', html: icon(d.icon, 22) }),
     h('div', { class: 'tpl-txt' }, h('b', null, d.title), h('div', { class: 'muted small' }, d.desc),
-      h('div', { class: 'tpl-meta' }, h('span', { class: 'chip' }, d.scope === 'all' ? 'dla warsztatu' : d.scope === 'group' ? 'dla grupy' : 'dla uczestnika'), d.roles ? h('span', { class: 'chip gold' }, d.roles.map((r) => wsShort(wsById(r)) || r).join(', ')) : h('span', { class: 'chip green' }, 'każda rola'))),
+      h('div', { class: 'tpl-meta' }, h('span', { class: 'chip' }, d.scope === 'all' ? 'dla warsztatu' : d.scope === 'group' ? 'dla grupy' : 'dla uczestnika'), d.roles ? h('span', { class: 'chip gold', title: d.roles.map((r) => wsShort(wsById(r)) || r).join(', ') }, d.roles.includes(roleId()) ? (d.roles.length > 1 ? `pracownie · ${wsShort(roleWs())}` : wsShort(roleWs())) : d.roles.length > 1 ? 'pracownie' : wsShort(wsById(d.roles[0]))) : h('span', { class: 'chip green' }, 'każda rola'))),
     h('button', { class: 'btn primary sm', onclick: () => newTemplateSheet({ templateId: d.id }) }, iconEl('plus', 12), 'Utwórz'));
   return h('div', null,
     h('div', { class: 'toolbar' }, h('h1', null, 'Wzory warsztatu')),
@@ -1237,7 +1262,7 @@ async function loadProgress(p, el) {
 const saveWorkshopsSoon = debounce(async () => { await api.setWorkshops(state.workshops); }, 500);
 
 function viewWorkshops() {
-  const list = state.workshops;
+  const list = myProfiles();
   if (!list.find((w) => w.id === state.wsId)) state.wsId = (roleWs() || workWorkshops()[0] || list[0] || {}).id || null;
   const w = list.find((x) => x.id === state.wsId);
   const changed = () => saveWorkshopsSoon();
@@ -1431,12 +1456,121 @@ function settingsGeneral() {
     group('Sheherezada', [
       row('Moja rola', select([{ value: '', label: '— wybierz —' }, ...(state.info.roles || []).map((r) => ({ value: r.id, label: r.kind === 'specialist' ? r.label : 'Pracownia ' + r.label.charAt(0).toLowerCase() + r.label.slice(1) }))], roleId(), (v) => Shell.setRole(v)), { icon: 'person', color: 'var(--purple)', hint: 'Rola ustawia domyślny profil planów, ocen i dziennika. Zmienisz ją też na ekranie kafelków.' }),
       row('Okładka przy starcie', toggle(state.settings.shell.cover !== false, (v) => saveSettings({ shell: { cover: v } }, true)), { icon: 'sparkles', color: 'var(--orange)' }),
-      row('Podpowiedzi na ekranie kafelków', toggle(state.settings.shell.hints !== false, (v) => saveSettings({ shell: { hints: v } }, true)), { icon: 'info', color: 'var(--teal)' })
+      row('Podpowiedzi na ekranie kafelków', toggle(state.settings.shell.hints !== false, (v) => saveSettings({ shell: { hints: v } }, true)), { icon: 'info', color: 'var(--teal)' }),
+      row('Widok kierownika – dokumenty wszystkich ról', toggle(!!state.settings.shell.allDocs, async (v) => { await saveSettings({ shell: { allDocs: v } }, true); await reloadData(); rerenderKeep(); }), { icon: 'eye', color: 'var(--indigo)', hint: 'Wyłączony: psycholog, logopeda i każda pracownia widzą tylko swoje plany, oceny i wzory. Włącz na komputerze kierownika lub przy pracy rady programowej.' })
     ]),
+    group('Wygląd obszaru roboczego', [
+      row('Tryb', segmented([{ value: 'system', label: 'Systemowy' }, { value: 'light', label: 'Jasny' }, { value: 'dark', label: 'Ciemny' }], ['light', 'dark'].includes(s.ui.theme) ? s.ui.theme : 'system', async (v) => { await saveSettings({ ui: { theme: v } }, true); applyTheme(); rerenderKeep(); }), { icon: 'moon', color: 'var(--indigo)' }),
+      row('Kolor przewodni', h('div', { class: 'accent-picks' }, ACCENTS.map((a) => { const b = h('button', { class: 'accent-pick' + ((s.ui.accent || 'fiolet') === a.value ? ' on' : ''), type: 'button', title: a.label, onclick: async () => { await saveSettings({ ui: { accent: a.value } }, true); applyTheme(); rerenderKeep(); } }, h('i'), a.label); b.style.setProperty('--c', a.color); return b; })), { icon: 'paint', color: 'var(--pink)', stack: true })
+    ], 'Okładka i ekran kafelków zawsze mają karminowo-złote barwy Sheherezady; tryb i kolor dotyczą obszaru roboczego – jak w Djinie.'),
     group('Dane', [
+      row('Zaszyfrowany plik z danymi', h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
+        h('button', { class: 'btn', onclick: vaultExportSheet }, iconEl('lock', 13), 'Zapisz do pliku…'),
+        h('button', { class: 'btn', onclick: vaultImportSheet }, iconEl('unlock', 13), 'Wczytaj z pliku…')), { icon: 'lock', color: 'var(--green)', hint: 'Wszystkie dane (uczestnicy, oceny, plany, wzory, profile, skany) w jednym pliku zaszyfrowanym hasłem – do przeniesienia na inny komputer.' }),
       row('Folder danych aplikacji', h('span', { class: 'path', style: { maxWidth: '380px' } }, state.info.dataDir), { icon: 'folder', color: 'var(--orange)', hint: state.info.portable ? 'Wersja przenośna – dane leżą obok pliku .exe.' : 'Wszystkie dane są przechowywane wyłącznie na tym komputerze. Kopia tego folderu = kopia wszystkich danych.' }),
       row('Wersja', h('span', { class: 'muted' }, state.info.version), { icon: 'info', color: 'var(--text-3)' })
     ]));
+}
+
+// ───────────────────────── zaszyfrowany plik z danymi ─────────────────────────
+function pwField(placeholder, oninput) {
+  const input = h('input', { class: 'input full', type: 'password', placeholder, autocomplete: 'new-password', spellcheck: false, oninput });
+  const eye = h('button', { class: 'icon-btn', type: 'button', title: 'Pokaż / ukryj', onclick: () => { input.type = input.type === 'password' ? 'text' : 'password'; }, html: icon('eye', 15) });
+  return { input, el: h('div', { class: 'pw-field' }, input, eye) };
+}
+
+function vaultExportSheet() {
+  const st = { pw: '', pw2: '', ok: false, saved: false };
+  const meter = h('div', { class: 'pw-meter' }, h('i'));
+  const msg = h('div', { class: 'muted small' }, 'Co najmniej 14 znaków. Najlepiej: zdanie z kilku słów, cyfr i znaków albo hasło wygenerowane.');
+  const gen = h('div', { class: 'pw-gen', style: { display: 'none' } });
+  const a = pwField('Hasło', async (e) => { st.pw = e.target.value; gen.style.display = 'none'; await check(); });
+  const b = pwField('Powtórz hasło', (e) => { st.pw2 = e.target.value; check(); });
+  const confirm = h('label', { class: 'check' }, h('input', { type: 'checkbox', onchange: (e) => { st.saved = e.target.checked; } }), h('span', null, 'Zapisałem(-am) hasło w bezpiecznym miejscu. Rozumiem, że bez niego pliku nie da się odczytać – nikt nie odzyska danych.'));
+  async function check() {
+    const r = st.pw ? await api.vault.strength(st.pw) : { bits: 0, ok: false, reason: '' };
+    st.ok = r.ok;
+    const pct = Math.min(100, Math.round((r.bits / 120) * 100));
+    meter.firstChild.style.width = pct + '%';
+    meter.className = 'pw-meter ' + (r.ok ? (r.bits >= 90 ? 'strong' : 'good') : 'weak');
+    msg.textContent = st.pw ? `${r.reason}${r.bits ? ` (ok. ${r.bits} bitów)` : ''}` : 'Co najmniej 14 znaków.';
+  }
+  const genBtn = h('button', { class: 'btn sm', type: 'button', onclick: async () => {
+    const pw = await api.vault.generate();
+    st.pw = st.pw2 = pw; a.input.value = b.input.value = pw; a.input.type = b.input.type = 'text';
+    gen.replaceChildren(h('div', { class: 'muted small' }, 'Wygenerowane hasło (120 bitów) – przepisz je albo zapisz w menedżerze haseł:'), h('code', { class: 'pw-code' }, pw));
+    gen.style.display = '';
+    await check();
+  } }, iconEl('sparkles', 12), 'Wygeneruj silne hasło');
+  sheet({
+    title: 'Zaszyfrowany plik z danymi', subtitle: 'Do przeniesienia danych na inny komputer', wide: true,
+    body: h('div', null,
+      h('div', { class: 'note-box' }, iconEl('lock', 16), h('div', null, h('b', null, 'Co trafi do pliku: '), 'uczestnicy, oceny cząstkowe, plany, oceny, modyfikacje IPR, dokumenty ze wzorów, profile pracowni, ustawienia dokumentów i skany. Bez kont i kluczy AI. ',
+        h('b', null, 'Szyfrowanie: '), 'klucz z hasła przez Argon2id (128 MiB pamięci), dane – AES-256-GCM z kontrolą integralności. Hasło nie jest nigdzie zapisywane.')),
+      h('div', { class: 'form-grid two' }, field('Hasło', a.el), field('Powtórz hasło', b.el)),
+      h('div', { style: { display: 'flex', alignItems: 'center', gap: '12px', margin: '4px 0 6px' } }, meter, genBtn),
+      msg, gen, h('div', { style: { marginTop: '12px' } }, confirm)),
+    actions: [{ label: 'Anuluj' }, { label: 'Zaszyfruj i zapisz', kind: 'primary', onClick: async () => {
+      if (!st.ok) { toast('Hasło jest za słabe.', 'error'); return false; }
+      if (st.pw !== st.pw2) { toast('Hasła się różnią.', 'error'); return false; }
+      if (!st.saved) { toast('Potwierdź, że hasło jest zapisane w bezpiecznym miejscu.', 'error'); return false; }
+      try {
+        await flushAll();
+        const r = await api.vault.export(st.pw);
+        st.pw = st.pw2 = ''; a.input.value = b.input.value = '';
+        if (!r) return false;
+        sheet({ title: 'Zapisano zaszyfrowany plik', body: h('div', null, h('p', null, h('b', null, r.name), ` (${Math.max(1, Math.round(r.size / 1024))} KB)`),
+          h('p', { class: 'muted' }, `Uczestnicy: ${r.participants} · plany: ${r.plans} · oceny i dokumenty: ${r.assessments} · oceny cząstkowe: ${r.marks} · skany: ${r.scans}`),
+          h('p', { class: 'muted small', style: { marginTop: '8px' } }, 'Przenieś plik na drugi komputer (pendrive, poczta) i wczytaj go w Ustawienia → Ogólne → Zaszyfrowany plik z danymi. Hasło przekaż inną drogą niż plik.')), actions: [{ label: 'OK', kind: 'primary' }] });
+      } catch (e) { errToast(e); return false; }
+    } }]
+  });
+  setTimeout(() => a.input.focus(), 50);
+}
+
+async function vaultImportSheet() {
+  let f;
+  try { f = await api.vault.pick(); } catch (e) { return errToast(e); }
+  if (!f) return;
+  const st = { pw: '', summary: null, mode: 'merge', busy: false };
+  const p = pwField('Hasło pliku', (e) => { st.pw = e.target.value; });
+  const box = h('div');
+  const drawSummary = () => {
+    const r = st.summary;
+    box.replaceChildren(
+      h('div', { class: 'note-box ok' }, iconEl('check', 16), h('div', null, h('b', null, 'Plik odszyfrowany. '), `Zapisany ${fmtDate((r.created || '').slice(0, 10))}${r.app ? ` w Sheherezadzie ${r.app}` : ''}. `,
+        `Uczestnicy: ${r.participants} · plany: ${r.plans} · oceny i dokumenty: ${r.assessments} · oceny cząstkowe: ${r.marks} · profile: ${r.workshops} · skany: ${r.scans}.`)),
+      field('Jak wczytać?', segmented([{ value: 'merge', label: 'Dołącz do moich danych' }, { value: 'replace', label: 'Zastąp moje dane' }], st.mode, (v) => { st.mode = v; drawSummary(); })),
+      h('p', { class: 'muted small' }, st.mode === 'merge'
+        ? 'Nowi uczestnicy i dokumenty się dopiszą; gdy ten sam dokument jest w obu miejscach, zostaje nowsza wersja. Brakujące oceny cząstkowe i umiejętności w profilach też się dopiszą.'
+        : 'Wszystkie dane na tym komputerze zostaną zastąpione danymi z pliku (ustawienia AI tego komputera zostają). Obecne dane trafią do kopii w folderze danych.'));
+  };
+  const s = sheet({
+    title: 'Wczytaj zaszyfrowany plik', subtitle: f.name, wide: true,
+    onClose: () => { if (!st.done) api.vault.cancel(f.token); },
+    body: h('div', null, field('Hasło', p.el), box),
+    actions: [{ label: 'Anuluj' }, { label: 'Dalej', kind: 'primary', onClick: async () => {
+      if (st.busy) return false;
+      st.busy = true;
+      try {
+        if (!st.summary) {
+          st.summary = await api.vault.open(f.token, st.pw);
+          st.pw = ''; p.input.value = ''; p.el.style.display = 'none';
+          drawSummary();
+          const btn = [...s.panel.querySelectorAll('.sheet-actions .btn.primary')][0];
+          if (btn) btn.textContent = 'Wczytaj dane';
+          return false;
+        }
+        await flushAll();
+        const r = await api.vault.apply(f.token, st.mode);
+        st.done = true;
+        await loadSettings(); applyTheme(); await reloadData();
+        render(); if (window.Shell) Shell.renderTopbar();
+        toast(`Wczytano dane: ${r.participants} uczestn., ${r.assessments} dokum., ${r.plans} plan., ${r.marks} ocen cząstk., ${r.scans} skanów`, 'success', 4000);
+      } catch (e) { errToast(e); return false; } finally { st.busy = false; }
+    } }]
+  });
+  setTimeout(() => p.input.focus(), 50);
 }
 
 function settingsDocs() {

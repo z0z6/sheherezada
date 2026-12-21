@@ -39,6 +39,15 @@ contextBridge.exposeInMainWorld('api', {
   iprPropose: (id) => call('iprmod:propose', id),
   iprApply: (id) => call('iprmod:apply', id),
   deadlines: () => call('deadlines:get'),
+  vault: {
+    strength: (pw) => call('vault:strength', pw),
+    generate: () => call('vault:generate'),
+    export: (pw) => call('vault:export', pw),
+    pick: () => call('vault:pick'),
+    open: (token, pw) => call('vault:open', token, pw),
+    apply: (token, mode) => call('vault:apply', token, mode),
+    cancel: (token) => call('vault:cancel', token)
+  },
   exportWorkshops: (ids) => call('workshops:export', ids),
   importWorkshops: () => call('workshops:import'),
   listParticipants: () => call('participants:list'),

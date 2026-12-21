@@ -117,7 +117,7 @@ const DEFAULT_SETTINGS = {
   themes: THEMES,
   iprReasons: IPR_REASONS,
   planning: { skipHolidays: true, individual: true, yearActivities: 5 },
-  ui: { theme: 'light' }
+  ui: { theme: 'system', accent: 'fiolet' }
 };
 
 const DATA_VERSION = 2;
@@ -309,6 +309,54 @@ class Store {
     this.save();
     return n;
   }
+  // ── przeniesienie danych (zaszyfrowany plik) ──
+  // Kopia wszystkich danych bez ustawień zależnych od komputera (konta i modele AI, ostatni folder zapisu).
+  snapshot() {
+    const d = clone(this.data);
+    delete d.lastExportDir;
+    if (d.settings) delete d.settings.ai;
+    return d;
+  }
+  // Wczytanie danych z innego komputera. mode 'replace' – zastępuje wszystko (oprócz ustawień AI tego komputera);
+  // mode 'merge' – dołącza: nowsza wersja dokumentu wygrywa (updatedAt), brakujące oceny cząstkowe i umiejętności się dopisują.
+  importData(incoming, mode) {
+    if (!incoming || typeof incoming !== 'object' || !Array.isArray(incoming.participants)) throw new Error('Plik nie zawiera danych Sheherezady.');
+    if ((incoming.version || 1) > DATA_VERSION) throw new Error('Dane pochodzą z nowszej wersji Sheherezady – zaktualizuj aplikację.');
+    const inc = migrate(deepMerge(clone(DEFAULT_DATA), clone(incoming)));
+    if (!Array.isArray(inc.workshops)) inc.workshops = clone(WORKSHOPS);
+    const ai = clone(this.data.settings.ai);
+    const counts = { participants: 0, plans: 0, assessments: 0, marks: 0, workshops: 0 };
+    if (mode === 'replace') {
+      inc.settings.ai = ai;
+      inc.lastExportDir = this.data.lastExportDir;
+      this.data = inc;
+      for (const k of Object.keys(counts)) counts[k] = (this.data[k] || []).length;
+    } else {
+      for (const kind of COLLECTIONS) {
+        const map = new Map(this.data[kind].map((x) => [x.id, x]));
+        for (const x of inc[kind]) {
+          const cur = map.get(x.id);
+          if (!cur) { this.data[kind].push(x); counts[kind]++; } else if (String(x.updatedAt || '') > String(cur.updatedAt || '')) { Object.keys(cur).forEach((k) => delete cur[k]); Object.assign(cur, x); counts[kind]++; }
+        }
+      }
+      this.data.participants.sort((a, b) => `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`, 'pl'));
+      const key = (m) => `${m.participantId}|${m.skillId}|${m.date}`;
+      const have = new Set(this.data.marks.map(key));
+      for (const m of inc.marks) if (!have.has(key(m))) { this.data.marks.push(m); have.add(key(m)); counts.marks++; }
+      if (!Array.isArray(this.data.workshops)) this.data.workshops = clone(WORKSHOPS);
+      for (const w of inc.workshops) {
+        const i = this.data.workshops.findIndex((x) => x.id === w.id);
+        if (i < 0) { this.data.workshops.push(w); counts.workshops++; continue; }
+        const local = this.data.workshops[i];
+        const merged = mergeProfile(w, local);
+        merged.instructor = local.instructor || w.instructor || '';
+        if (JSON.stringify(merged) !== JSON.stringify(local)) { this.data.workshops[i] = merged; counts.workshops++; }
+      }
+    }
+    this.save();
+    return counts;
+  }
+
   marksFor({ participantId, workshopId, from, to } = {}) {
     return this.data.marks.filter((m) => (!participantId || m.participantId === participantId) && (!workshopId || m.workshopId === workshopId) && (!from || m.date >= from) && (!to || m.date <= to));
   }

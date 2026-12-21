@@ -217,7 +217,10 @@ const Shell = (() => {
     const r = roles().find((x) => x.id === id);
     const patch = { role: id || '' };
     if (r && DEFAULT_TITLES.includes(state.settings.profile.title || '')) patch.profile = { title: r.title };
+    try { await flushAll(); } catch (e) { errToast(e); }
     await saveSettings(patch, true);
+    try { await reloadData(); } catch (e) { errToast(e); }
+    if (state.view === 'plan' || state.view === 'assess' || state.view === 'iprmod' || state.view === 'tpl') state.view = { plan: 'plans', tpl: 'templates' }[state.view] || 'assessments';
     state.marks.workshopId = id || state.marks.workshopId;
     state.planFilter = ''; state.wsId = id || state.wsId;
     if (r) toast(`Rola: ${roleLabel(r)}`, 'success', 1800);

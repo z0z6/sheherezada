@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",
+    "hash-wasm": "^4.13.0",
     "jszip": "^3.10.2"
   },
   "devDependencies": {
@@ -86,6 +87,6 @@
   "desktopName": "sheherezada.desktop",
   "repository": {
     "type": "git",
-    "url": "https://github.com/z0z6/wtzhelper.git"
+    "url": "https://github.com/z0z6/sheherezada.git"
   }
 }

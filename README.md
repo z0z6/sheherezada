@@ -1,12 +1,14 @@
 # Sheherezada
 
-Sheherezada to aplikacja desktopowa dla **warsztatów terapii zajęciowej (WTZ)**. Działa na Windows 10/11, Windows 7/8.1 i Linuksie. Wcześniej nazywała się WTZ Helper. Jest siostrą Djina: ma baśniową okładkę – Księżniczkę Sheherezadę z magiczną lampą pod rozgwieżdżonym niebem pustyni, w karminowo-złotych barwach – i prosty ekran kafelków, z którego od razu tworzy się gotowy dokument.
+Sheherezada to aplikacja desktopowa dla **warsztatów terapii zajęciowej (WTZ)**. Działa na Windows 10/11, Windows 7/8.1 i Linuksie. Wcześniej nazywała się WTZ Helper. Jest siostrą Djina: ma baśniową okładkę – Księżniczkę Sheherezadę z magiczną lampą pod rozgwieżdżonym niebem pustyni, w karminowo-złotych barwach – i prosty ekran kafelków, z którego od razu tworzy się gotowy dokument. Obszar roboczy ma motywy znane z Djina: tryb systemowy, jasny albo ciemny i jeden z sześciu kolorów przewodnich.
 
 ![Okładka](docs/zrzuty/1-okladka.jpg)
 
 ## Dla kogo
 
 Na ekranie kafelków wybierasz swoją **rolę**. Ustawia ona profil, z którego powstają dokumenty: bank zajęć do planów, obszary ocen i grupę uczestników.
+
+Rola decyduje też, **czyje dokumenty widać**. Psycholog widzi tylko swoje plany, oceny i wzory, logopeda – swoje, a terapeuta pracowni – tylko dokumenty swojej pracowni (bez planów i ocen innych pracowni oraz wzorów psychologa). Dziennik ocen, nowe plany i Profile i zajęcia też pokazują tylko własny profil (i wspólne „Umiejętności ogólne”). Kierownik albo rada programowa może włączyć w *Ustawieniach* **widok kierownika** – wtedy widać dokumenty wszystkich ról i zbiór rocznych planów pracowni.
 
 | Rola | Profil (obszary ocen) |
 |---|---|
@@ -107,6 +109,10 @@ Teksty automatyczne odświeża przycisk **Z ocen**; tekst poprawiony ręcznie zo
 | ![IPR psychologa](docs/zrzuty/14-ipr-psycholog.jpg) | ![Kwestionariusz oceny kompleksowej](docs/zrzuty/11-kwestionariusz.jpg) |
 | ![Plan pracy pracowni](docs/zrzuty/15-plan-pracowni.jpg) | ![Dokument planu pracowni](docs/zrzuty/16-plan-pracowni-dokument.jpg) |
 
+| | |
+|---|---|
+| ![Zaszyfrowany plik z danymi](docs/zrzuty/17-szyfrowanie.jpg) | ![Ustawienia – tryb ciemny i kolor przewodni](docs/zrzuty/18-ustawienia-ciemny.jpg) |
+
 ## Dziennik ocen
 
 Oceny powstają z **ocen cząstkowych** w skali 0–4:
@@ -144,6 +150,11 @@ Działają też plany dzienne i tygodniowe oraz ocena miesięczna.
 ## Dane
 
 - Wszystko jest w jednym pliku `sheherezada-dane.json` w folderze danych (*Ustawienia → Ogólne*).
+- **Zaszyfrowany plik z danymi** (*Ustawienia → Ogólne → Dane*) – wszystkie wprowadzone i przetworzone dane (uczestnicy, oceny cząstkowe, plany, oceny, modyfikacje IPR, dokumenty ze wzorów, profile, ustawienia dokumentów i skany) w jednym pliku `.shz`, do przeniesienia na inny komputer:
+  - klucz z hasła wyprowadza **Argon2id** (RFC 9106: 128 MiB pamięci, 3 przebiegi, 4 tory, losowa sól 32 B), dane szyfruje **AES-256-GCM** z losowym nonce i kontrolą integralności – każda zmiana pliku albo złe hasło kończy się odmową,
+  - w jawnej części pliku są tylko parametry szyfrowania (bez nazw, dat i liczby rekordów); zawartość jest skompresowana przed szyfrowaniem,
+  - hasło musi mieć co najmniej 14 znaków i przejść ocenę siły; najprościej użyć **„Wygeneruj silne hasło”** (120 bitów). Hasło nie jest nigdzie zapisywane – bez niego danych nie da się odzyskać. Przekaż je inną drogą niż plik,
+  - na drugim komputerze: *Wczytaj z pliku…* → hasło → podgląd zawartości → **Dołącz do moich danych** (nowsza wersja dokumentu wygrywa, brakujące oceny i umiejętności się dopisują) albo **Zastąp moje dane**. Obecne dane trafiają wcześniej do kopii w folderze danych. Konta i klucze AI nie są przenoszone.
 - Wersja przenośna trzyma dane obok pliku `.exe`, w folderze „Sheherezada - dane”.
 - **Dane z WTZ Helpera przenoszą się same** przy pierwszym uruchomieniu: uczestnicy, oceny, plany i skany. Profile gospodarstwa domowego i ogrodniczej dostają nową treść, ale zachowują dotychczasowe umiejętności, więc stare oceny nie giną. Nowe profile ról są dodawane.
 
@@ -173,7 +184,7 @@ Struktura:
 - `planner.js` – plany dzienne, tygodniowe, miesięczne (szczegółowe) i roczne, sezonowość, dokumenty planów,
 - `assessment.js` – oceny miesięczne, półroczne, roczne i kompleksowe (układy według Standardów WTZ),
 - `ipr.js` – modyfikacja IPR (propozycje, dokument, przeniesienie do karty); `deadlines.js` – terminy ocen,
-- `store.js` – dane, migracja z WTZ Helpera (wersja danych 2); `compat.js` – zgodność z Electronem 22,
+- `store.js` – dane, migracja z WTZ Helpera (wersja danych 2), `snapshot()`/`importData()` do przenoszenia danych; `vault.js` – zaszyfrowany plik `.shz` (Argon2id z `hash-wasm` + AES-256-GCM); `compat.js` – zgodność z Electronem 22,
 - `render.js` – DOCX i HTML/PDF; `documents.js` – odczyt orzeczeń, pseudonimizacja, dostosowania; `ai/` – tryby AI i strażnik,
 - `src/renderer/shell.js` i `shell.css` – okładka, kafelki, wybór roli, pasek górny; `scene.js` – ilustracje SVG (okładka, godło),
 - `src/renderer/app.js` – obszar roboczy: plany, oceny, modyfikacja IPR, terminy, dziennik, uczestnicy, profile, Centrum AI, ustawienia,

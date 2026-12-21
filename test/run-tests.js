@@ -398,6 +398,56 @@ function freshStore() { return new Store(fs.mkdtempSync(path.join(os.tmpdir(), '
     assert.throws(() => TPL.newTemplateDoc('t7', { templateId: 'psych-ocena', participant: null, ...base }), /uczestnika/);
   });
 
+  await t('Zaszyfrowany plik: Argon2id + AES-256-GCM, złe hasło, zmieniony plik, słabe hasło, parametry nagłówka', async () => {
+    const V = require('../src/main/vault');
+    const pw = V.generatePassword();
+    assert(/^[A-HJ-NP-Z2-9]{4}(-[A-HJ-NP-Z2-9]{4}){5}$/.test(pw) && V.passwordStrength(pw).ok);
+    assert(!V.passwordStrength('krótkie').ok && !V.passwordStrength('haslo1234567890').ok && !V.passwordStrength('aaaaaaaaaaaaaaaaaaaa').ok);
+    assert(V.passwordStrength('Mój pies Burek je 3 kości dziennie!').ok);
+    const secret = { data: { participants: [{ id: 'p1', lastName: 'Tajemniczy', firstName: 'Jan' }] }, scans: { 'p1/a.jpg': Buffer.from('obraz').toString('base64') } };
+    const buf = await V.seal(secret, pw);
+    assert(buf.subarray(0, 8).toString() === 'SHZVAULT');
+    assert(!buf.includes(Buffer.from('Tajemniczy')) && !buf.includes(Buffer.from('p1/a.jpg')), 'nic jawnego w pliku');
+    const h = JSON.parse(buf.subarray(13, 13 + buf.readUInt32BE(9)).toString());
+    assert.deepStrictEqual([h.kdf, h.m, h.t, h.p, h.cipher, Buffer.from(h.salt, 'base64').length, Buffer.from(h.iv, 'base64').length], ['argon2id', 131072, 3, 4, 'aes-256-gcm', 32, 12]);
+    const back = await V.unseal(buf, pw);
+    assert.strictEqual(back.data.participants[0].lastName, 'Tajemniczy');
+    await assert.rejects(V.unseal(buf, pw.slice(0, -1) + (pw.endsWith('A') ? 'B' : 'A')), /Nieprawidłowe hasło/);
+    for (const pos of [buf.length - 1, buf.length - 30, 40]) { const c = Buffer.from(buf); c[pos] ^= 1; await assert.rejects(V.unseal(c, pw), /hasło|uszkodzony|parametry/); }
+    const again = await V.seal(secret, pw);
+    assert(!again.equals(buf), 'losowa sól i nonce przy każdym zapisie');
+    await assert.rejects(V.seal(secret, 'za-słabe'), /14 znaków/);
+    // niebezpieczne parametry w nagłówku (np. ogromna pamięć Argon2) są odrzucane przed wyprowadzeniem klucza
+    const bad = JSON.stringify({ ...h, m: 1 << 30 }); const len = Buffer.alloc(4); len.writeUInt32BE(Buffer.byteLength(bad));
+    assert.throws(() => V.inspect(Buffer.concat([buf.subarray(0, 9), len, Buffer.from(bad), Buffer.alloc(40)])), /parametry/);
+    assert.throws(() => V.inspect(Buffer.from('to nie jest kopia, tylko zwykły plik tekstowy')), /nie jest plik/);
+  });
+
+  await t('Przeniesienie danych: kopia bez ustawień AI, dołączanie (nowsza wersja wygrywa) i zastępowanie', async () => {
+    const a = freshStore(), b = freshStore();
+    a.updateSettings({ ai: { provider: 'api' }, profile: { name: 'Anna' }, role: 'psycholog' });
+    a.put('participants', { id: 'p1', firstName: 'Jan', lastName: 'Nowak', workshopId: 'gospodarstwo' });
+    a.put('assessments', { id: 'a1', type: 'half', participantId: 'p1', role: 'psycholog', from: '2026-01-01', to: '2026-06-30' });
+    a.setMarks([{ participantId: 'p1', workshopId: 'psycholog', skillId: 'psycholog.regulacja', date: '2026-03-01', level: 2 }], () => 'm1');
+    const snap = a.snapshot();
+    assert(!snap.settings.ai && !('lastExportDir' in snap) && snap.participants.length === 1);
+    b.put('participants', { id: 'p2', firstName: 'Ewa', lastName: 'Lis' });
+    b.put('assessments', { id: 'a1', type: 'half', participantId: 'p1', role: 'psycholog', note: 'starsza' });
+    b.data.assessments[0].updatedAt = '2000-01-01T00:00:00.000Z';
+    b.updateSettings({ ai: { provider: 'local' }, role: 'logopeda' });
+    const c = b.importData(JSON.parse(JSON.stringify(snap)), 'merge');
+    assert.deepStrictEqual([c.participants, c.assessments, c.marks], [1, 1, 1]);
+    assert.strictEqual(b.list('participants').length, 2);
+    assert(!b.get('assessments', 'a1').note, 'nowsza wersja z pliku zastąpiła starszą');
+    assert.strictEqual(b.settings.role, 'logopeda', 'dołączanie nie zmienia ustawień');
+    assert(b.importData(JSON.parse(JSON.stringify(snap)), 'merge').marks === 0, 'bez duplikatów ocen cząstkowych');
+    b.importData(JSON.parse(JSON.stringify(snap)), 'replace');
+    assert.deepStrictEqual([b.list('participants').length, b.settings.role, b.settings.profile.name, b.settings.ai.provider], [1, 'psycholog', 'Anna', 'local']);
+    const reread = new Store(b.dir);
+    assert.strictEqual(reread.list('participants')[0].lastName, 'Nowak');
+    assert.throws(() => b.importData({ version: 99, participants: [] }, 'merge'), /nowszej wersji/);
+  });
+
   await t('Plany pracowni: miesięczny (tematy z pory roku i z dokumentacji), roczny załącznik, zbiór z zapisanych planów', async () => {
     const base = { workshops: store.workshops, marks: store.data.marks, settings: store.settings };
     const g = TPL.newTemplateDoc('pp1', { templateId: 'plan-pracowni', participant: null, date: '2026-12-15', role: 'gospodarstwo', group: [jan], ...base });

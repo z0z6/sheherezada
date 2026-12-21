@@ -161,3 +161,20 @@ body.mode-work #home { display: none; }
 @media (max-width: 760px) {
   .groups { grid-template-columns: 1fr; }
 }
+
+/* ─────────── pasek górny w obszarze roboczym: motyw Djina (tryb i kolor przewodni z Ustawień) ─────────── */
+body.mode-work #topbar { background: var(--sidebar); border-bottom: 1px solid var(--sep); box-shadow: none; color: var(--text); }
+body.mode-work .tb-emblem { filter: none; }
+body.mode-work .tb-name { background: linear-gradient(180deg, var(--accent), var(--accent)); -webkit-background-clip: text; background-clip: text; }
+body.mode-work .tb-home { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
+body.mode-work .tb-home:hover { background: var(--accent); color: #fff; }
+body.mode-work .tb-crumbs .ic, body.mode-work .crumb.dim { color: var(--text-3); }
+body.mode-work .crumb { color: var(--text); }
+body.mode-work .tb-role { background: var(--card); border-color: var(--sep-strong); color: var(--text); }
+body.mode-work .tb-role:hover { border-color: var(--accent); background: var(--bg-2); }
+body.mode-work .tb-role.empty { color: var(--accent); }
+body.mode-work .tb-ai { background: var(--bg-2); border-color: var(--sep-strong); color: var(--text-2); }
+body.mode-work .tb-ai:hover { background: var(--bg-3); color: var(--text); }
+body.mode-work .wbtn { color: var(--text-2); }
+body.mode-work .wbtn:hover { background: var(--bg-3); color: var(--text); }
+body.mode-work .wbtn.close:hover { background: #e81123; color: #fff; }

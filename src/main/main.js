@@ -18,6 +18,7 @@ const { parsePeopleFile, textToPeople } = require('./import');
 const { renderDocx, renderHtml, renderBody, FONT_FALLBACK } = require('./render');
 const IPR = require('./ipr');
 const TPL = require('./templates');
+const VAULT = require('./vault');
 const { computeDeadlines } = require('./deadlines');
 const { ROLES } = require('./workshops-default');
 const { EXTRA } = require('./workshops-extra');
@@ -50,7 +51,7 @@ if (!app.requestSingleInstanceLock()) app.quit();
 // Interfejs ładowany z własnego protokołu app:// (WASM i workery lokalnego OCR działają jak na stronie www).
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }]);
 const RENDERER = path.join(__dirname, '..', 'renderer');
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.gz': 'application/gzip' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.gz': 'application/gzip' };
 const scansDir = () => path.join(dataDir, 'skany');
 
 function registerAppProtocol() {
@@ -205,6 +206,18 @@ function must(kind, id) {
 const workshopOf = (id) => { const w = store.workshop(id); if (!w) throw new Error('Nie znaleziono pracowni – mogła zostać usunięta z profili.'); return w; };
 // Grupa profilu: uczestnicy pracowni albo – u psychologa i logopedy – uczestnicy objęci ich wsparciem
 // (gdy nikogo nie zaznaczono: wszyscy aktywni uczestnicy).
+// Widoczność dokumentów: po wybraniu roli psycholog, logopeda i każda pracownia widzą tylko swoje plany,
+// oceny i wzory. Dokumenty bez roli (sprzed podziału na role) widzą wszyscy; widok kierownika (shell.allDocs) – wszystko.
+function visibleTo(role) {
+  const s = store.settings;
+  if (!s.role || (s.shell && s.shell.allDocs)) return true;
+  return !role || role === s.role;
+}
+function mustSee(doc, key) {
+  if (!visibleTo(doc[key])) throw new Error('Ten dokument należy do innej roli. Zmień rolę albo włącz widok kierownika w Ustawieniach.');
+  return doc;
+}
+
 function groupOf(workshopId) {
   const w = store.workshop(workshopId);
   const active = store.list('participants').filter((p) => p.active !== false);
@@ -298,6 +311,100 @@ function planModel(plan) {
 
 // ─────────────────────────── IPC ───────────────────────────
 
+// ───────────── zaszyfrowany plik z danymi (przeniesienie na inny komputer) ─────────────
+// Plik .shz: Argon2id + AES-256-GCM (vault.js). Zawiera wszystkie dane i skany dokumentów, bez ustawień AI i kluczy.
+// Odszyfrowane dane zostają w procesie głównym (do okna trafia tylko podsumowanie) i znikają po wczytaniu lub anulowaniu.
+const vaultPending = new Map();
+
+function readScans() {
+  const out = {};
+  const root = scansDir();
+  if (!fs.existsSync(root)) return out;
+  for (const pid of fs.readdirSync(root)) {
+    const dir = path.join(root, pid);
+    if (!fs.statSync(dir).isDirectory()) continue;
+    for (const f of fs.readdirSync(dir)) {
+      const file = path.join(dir, f);
+      if (fs.statSync(file).isFile()) out[`${pid}/${f}`] = fs.readFileSync(file).toString('base64');
+    }
+  }
+  return out;
+}
+function writeScans(scans) {
+  let n = 0;
+  for (const [rel, b64] of Object.entries(scans || {})) {
+    const [pid, f] = rel.split('/');
+    if (!pid || !f || path.basename(pid) !== pid || path.basename(f) !== f || pid.startsWith('.') || f.startsWith('.')) continue;
+    const dir = path.join(scansDir(), pid);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, f), Buffer.from(String(b64), 'base64'));
+    n++;
+  }
+  return n;
+}
+function vaultSummary(p) {
+  const d = p.data || {};
+  const len = (k) => (Array.isArray(d[k]) ? d[k].length : 0);
+  return { created: p.created || '', app: p.app || '', participants: len('participants'), plans: len('plans'), assessments: len('assessments'), marks: len('marks'), workshops: len('workshops'), scans: Object.keys(p.scans || {}).length, role: (d.settings && d.settings.role) || '' };
+}
+
+function registerVaultIpc() {
+  handle('vault:strength', (pw) => VAULT.passwordStrength(pw));
+  handle('vault:generate', () => VAULT.generatePassword());
+  handle('vault:export', async (password) => {
+    const st = VAULT.passwordStrength(password);
+    if (!st.ok) throw new Error(st.reason);
+    const name = `Sheherezada-dane-${X.today()}.shz`;
+    let target;
+    if (env('EXPORT_DIR')) { fs.mkdirSync(env('EXPORT_DIR'), { recursive: true }); target = path.join(env('EXPORT_DIR'), name); } else {
+      const save = await dialog.showSaveDialog(win, { title: 'Zapisz zaszyfrowany plik z danymi', defaultPath: path.join(app.getPath('documents'), name), filters: [{ name: 'Zaszyfrowane dane Sheherezady', extensions: ['shz'] }] });
+      if (save.canceled || !save.filePath) return null;
+      target = save.filePath;
+    }
+    const payload = { app: app.getVersion(), dataVersion: require('./store').DATA_VERSION, created: new Date().toISOString(), data: store.snapshot(), scans: readScans() };
+    const buf = await VAULT.seal(payload, password);
+    const tmp = target + '.tmp';
+    fs.writeFileSync(tmp, buf, { mode: 0o600 });
+    fs.renameSync(tmp, target);
+    return { path: target, name: path.basename(target), size: buf.length, ...vaultSummary(payload) };
+  });
+  handle('vault:pick', async () => {
+    let file = env('VAULT_FILE');
+    if (!file) {
+      const r = await dialog.showOpenDialog(win, { title: 'Wczytaj zaszyfrowany plik z danymi', filters: [{ name: 'Zaszyfrowane dane Sheherezady', extensions: ['shz'] }], properties: ['openFile'] });
+      if (r.canceled || !r.filePaths.length) return null;
+      file = r.filePaths[0];
+    }
+    const size = fs.statSync(file).size;
+    if (size > 2 * 1024 * 1024 * 1024) throw new Error('Plik jest za duży.');
+    const buf = fs.readFileSync(file);
+    VAULT.inspect(buf);
+    const token = crypto.randomBytes(16).toString('hex');
+    vaultPending.set(token, { buf, payload: null });
+    return { token, name: path.basename(file), size };
+  });
+  handle('vault:open', async (token, password) => {
+    const v = vaultPending.get(token);
+    if (!v) throw new Error('Wybierz plik ponownie.');
+    v.payload = await VAULT.unseal(v.buf, password);
+    if ((v.payload.dataVersion || 1) > require('./store').DATA_VERSION) throw new Error('Dane pochodzą z nowszej wersji Sheherezady – zaktualizuj aplikację.');
+    return vaultSummary(v.payload);
+  });
+  handle('vault:apply', (token, mode) => {
+    const v = vaultPending.get(token);
+    if (!v || !v.payload) throw new Error('Najpierw odszyfruj plik.');
+    if (mode !== 'replace' && mode !== 'merge') throw new Error('Wybierz sposób wczytania.');
+    // kopia obecnych danych na wypadek pomyłki (w folderze danych, obok pliku danych)
+    const backup = path.join(dataDir, `sheherezada-dane.przed-wczytaniem-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
+    fs.writeFileSync(backup, JSON.stringify(store.data), { mode: 0o600 });
+    const counts = store.importData(v.payload.data, mode);
+    counts.scans = writeScans(v.payload.scans);
+    vaultPending.delete(token);
+    return { ...counts, backup: path.basename(backup) };
+  });
+  handle('vault:cancel', (token) => { vaultPending.delete(token); return true; });
+}
+
 function handle(channel, fn) {
   ipcMain.handle(channel, async (_e, ...args) => {
     try { return { ok: true, data: await fn(...args) }; } catch (err) { return { ok: false, error: err.message || String(err) }; }
@@ -322,6 +429,7 @@ function registerIpc() {
   handle('settings:get', () => ({ settings: store.settings, hasApiKey: !!getApiKey(), claudePath: findClaude(store.settings.ai.claudePath) }));
   handle('settings:set', (patch) => {
     const s = store.updateSettings(patch);
+    if (patch && patch.ui) applyNativeTheme();
     return s;
   });
   handle('settings:resetPart', (key) => {
@@ -473,8 +581,8 @@ function registerIpc() {
   });
 
   // ── plany pracy ──
-  handle('plans:list', () => store.list('plans').map(planListItem));
-  handle('plans:get', (id) => must('plans', id));
+  handle('plans:list', () => store.list('plans').filter((p) => visibleTo(p.workshopId)).map(planListItem));
+  handle('plans:get', (id) => mustSee(must('plans', id), 'workshopId'));
   handle('plans:group', (workshopId) => groupOf(workshopId).map((p) => p.id));
   handle('plans:create', ({ type, workshopId, date, theme, participantIds }) => {
     const workshop = workshopOf(workshopId);
@@ -518,8 +626,8 @@ function registerIpc() {
   });
 
   // ── oceny okresowe i kompleksowe ──
-  handle('assessments:list', () => store.list('assessments').map(assessListItem));
-  handle('assessments:get', (id) => must('assessments', id));
+  handle('assessments:list', () => store.list('assessments').filter((a) => visibleTo(a.role)).map(assessListItem));
+  handle('assessments:get', (id) => mustSee(must('assessments', id), 'role'));
   handle('assessments:create', ({ type, participantId, date, role, scope, templateId }) => {
     if (type === 'tpl') {
       const d = TPL.def(templateId);
@@ -716,12 +824,18 @@ function registerIpc() {
 
 app.on('second-instance', () => showWindow());
 
+// Tryb jasny / ciemny obszaru roboczego (jak w Djinie); okładka i kafelki mają własny, zawsze jasny wygląd.
+function applyNativeTheme() {
+  const t = ((store && store.settings.ui) || {}).theme;
+  nativeTheme.themeSource = t === 'light' || t === 'dark' ? t : 'system';
+}
+
 app.whenReady().then(() => {
   registerAppProtocol();
   lockDownNetwork();
   migrateLegacyData();
   store = new Store(dataDir);
-  nativeTheme.themeSource = 'light';
+  applyNativeTheme();
   cliTools.refreshPath();
   accounts = new Accounts({
     getSettings: () => store.settings,
@@ -731,6 +845,7 @@ app.whenReady().then(() => {
     onPlan: setDetectedPlan
   });
   registerIpc();
+  registerVaultIpc();
   createWindow();
   app.on('activate', showWindow);
 });

@@ -1,9 +1,10 @@
 # Sheherezada – wskazówki dla pracy nad repo
 
-- Aplikacja dla WTZ (dawniej WTZ Helper), siostra Djina (z0z6/djin): okładka → kafelki z wyborem roli → obszar roboczy. Interfejs, dokumenty i komunikaty commitów po polsku.
+- Aplikacja dla WTZ (dawniej WTZ Helper, repo z0z6/wtzhelper → teraz z0z6/sheherezada), siostra Djina (z0z6/djin): okładka → kafelki z wyborem roli → obszar roboczy. Interfejs, dokumenty i komunikaty commitów po polsku.
 - Role = profile w `src/main/workshops-default.js` (`ROLES`): psycholog, logopeda, pracownie multimedialna i aktywizacji zawodowej, gospodarstwa domowego, artystyczno-integracyjna, ogrodniczo-florystyczna + wspólne „Umiejętności ogólne”.
   - Obszar ma `ipr` (I/II/III) i opcjonalnie `zat` (a–d). Zajęcia mogą mieć `months`. Specjaliści (`kind: 'specialist'`) mają własny `schedule` i grupę = uczestnicy z `support` (gdy nikogo nie zaznaczono – wszyscy).
   - Test sprawdza, że każde zajęcie używa tylko umiejętności z profilu i że id są unikalne (obszar i umiejętność nie mogą mieć tego samego id).
+  - Widoczność: po wybraniu roli `plans:list`/`assessments:list` zwracają tylko dokumenty tej roli (`visibleTo()` w `main.js`; plan – `workshopId`, ocena/wzór – `role`; dokument bez roli widzą wszyscy), a `*:get` cudzego dokumentu rzuca błąd. W oknie: `myWorkshops()`, `myProfiles()`, `tplForRole()`. Widok kierownika = `settings.shell.allDocs`. Zmiana roli przeładowuje dane (`Shell.setRole`).
 - Dokumenty:
   - `planner.js` – plany: miesięczny szczegółowy = `monthDetail: 'full'`, roczny = `type: 'year'` z `months[]`.
   - `assessment.js` – oceny: `half`, `year` (wzór „ocena efektów / okresowa ocena IPR”), `complex` (wzór „Ocena kompleksowa”, pkt 1–3 a–d, stanowisko z `subs`), `month`.
@@ -13,9 +14,10 @@
   - `render.js` zna blok `pagebreak`.
   - Układy według Standardów funkcjonowania WTZ (PFRON 2024). Terminy według rozporządzenia o WTZ i art. 10a ustawy o rehabilitacji.
 - Dane: `store.js`, plik `sheherezada-dane.json`, `DATA_VERSION = 2`.
+  - Zaszyfrowany plik `.shz` (`vault.js`): Argon2id (`hash-wasm`, m 128 MiB, t 3, p 4, sól 32 B) + AES-256-GCM, nagłówek jako AAD, gzip przed szyfrowaniem, limity parametrów przy odczycie. IPC `vault:*` – odszyfrowane dane zostają w procesie głównym (do okna tylko podsumowanie). `store.snapshot()` (bez `settings.ai`) i `store.importData(data, 'merge'|'replace')`; przed wczytaniem kopia `sheherezada-dane.przed-wczytaniem-*.json`. W e2e: `SHZ_VAULT_FILE`. Nie osłabiaj parametrów ani wymagań co do hasła.
   - Migracja z WTZ Helpera (`wtzhelper-dane.json`, folder „WTZ Helper”) w `migrate()`/`mergeProfile()` i w `migrateLegacyData()` w `main.js`.
   - Nie usuwaj umiejętności z profili startowych bez migracji – stare oceny cząstkowe odwołują się do ich id.
-- Wygląd: motyw karminowo-złoty (`--accent #a3172f`, `--gold #c98d1f`). Okładka: obraz `src/renderer/assets/okladka.jpg` (Księżniczka Sheherezada z lampą; tekst na niebie po prawej, `#cover.photo`), baner kafelków `baner.jpg`; zapas SVG `princess()` w `scene.js`. Ikona = twarz z okładki (`scripts/make-icon.py`, Pillow). Kolumny kafelków: plany – szafir, oceny okresowe – szmaragd, kompleksowa – bursztyn, wzory – karmin.
+- Wygląd: karmin ze złotem tylko na okładce i kafelkach (`body.mode-home` nadpisuje zmienne; pasek górny w `body.mode-work` używa zmiennych motywu). Obszar roboczy: motywy Djina – `settings.ui.theme` (system/light/dark → `html[data-theme]` i `nativeTheme.themeSource`) i `settings.ui.accent` (fiolet domyślnie, klasyczny, morski, zielony, pomarancz, malina → `html[data-accent]`, bez `color-mix`). Okładka: obraz `src/renderer/assets/okladka.jpg` (Księżniczka Sheherezada z lampą; tekst na niebie po prawej, `#cover.photo`), baner kafelków `baner.jpg`; zapas SVG `princess()` w `scene.js`. Ikona = twarz z okładki (`scripts/make-icon.py`, Pillow). Kolumny kafelków: plany – szafir, oceny okresowe – szmaragd, kompleksowa – bursztyn, wzory – karmin.
 - Powłoka: `src/renderer/shell.js`, `shell.css`, `scene.js` (SVG: zapasowa okładka, godło w pasku).
   - `shell.js` ładuje się po `app.js`. `init()` startuje na `DOMContentLoaded`.
   - Zmienne CSS ustawiaj przez `style.setProperty` (helper `css()`). `h()` z `ui.js` nie obsługuje `--zmiennych` w `style`.
