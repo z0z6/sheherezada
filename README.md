@@ -36,6 +36,24 @@ Dodatkowo obszar może mieć podpunkt oceny gotowości do zatrudnienia (a–d). 
 **Plany pracy grupy**
 
 - **Plan miesięczny szczegółowy** – każdy dzień zajęć w osobnej tabeli: godziny, zajęcia, cel i rozwijane umiejętności, metody, materiały, praca indywidualna (najsłabsza umiejętność każdego uczestnika, nadzór przy narzędziach). Do tego tematy tygodni i tabela dostosowań do rodzaju i stopnia niepełnosprawności. Psycholog i logopeda mają własny rozkład dnia: zajęcia grupowe z banku profilu i bloki zajęć indywidualnych.
+
+Każdy dzień w planach dziennych, tygodniowych i miesięcznych ma rytm warsztatu (do zmiany w *Ustawienia → Rozkład dnia*):
+
+| Godziny | Blok |
+|---|---|
+| 8:30–8:45 | powitanie i przedstawienie planu dnia |
+| 8:45–9:30 | działania edukacyjne (z profilu Umiejętności ogólne, bez posiłków i wyjść) |
+| 9:30–10:30 | wprowadzenie do zajęć praktycznych: omówienie zadania dnia, pokaz, zasady bezpieczeństwa, przygotowanie materiałów i miejsca pracy |
+| 10:30–10:45 | przerwa śniadaniowa (bywa dłuższa o 5–10 minut) |
+| 10:45–13:30 | praca właściwa – zajęcia praktyczne z banku pracowni |
+| 13:30–13:45 | przerwa obiadowa (bywa dłuższa o 5–10 minut) |
+| 13:45–14:30 | omówienie i wykończenie zadania, porządkowanie materiałów i stanowisk pracy |
+
+Wprowadzenie i zakończenie opisują zadanie dnia i zmieniają się razem z nim (chyba że poprawisz je ręcznie). Psycholog i logopeda mają te same przerwy. Niezmienione rozkłady z wcześniejszych wersji zmieniają się na nowe same.
+
+| | |
+|---|---|
+| ![Dzień w planie](docs/zrzuty/20-plan-dnia.jpg) | ![Dzień w dokumencie planu](docs/zrzuty/21-plan-dnia-dokument.jpg) |
 - **Plan roczny ogólny** – miesiąc po miesiącu: tematyka i wydarzenia, 4–6 zajęć z banku (z uwzględnieniem pór roku), cele. Do tego cele roczne, zakres tematyczny, metody i formy, przewidywane efekty i sposób oceny.
 
 Plan składa się **wyłącznie z zajęć z banku profilu**, a Sheherezada sprawdza tę zgodność. Najczęściej wracają umiejętności, w których grupa ma najniższe oceny.
@@ -184,7 +202,7 @@ Struktura:
 - `planner.js` – plany dzienne, tygodniowe, miesięczne (szczegółowe) i roczne, sezonowość, dokumenty planów,
 - `assessment.js` – oceny miesięczne, półroczne, roczne i kompleksowe (układy według Standardów WTZ),
 - `ipr.js` – modyfikacja IPR (propozycje, dokument, przeniesienie do karty); `deadlines.js` – terminy ocen,
-- `store.js` – dane, migracja z WTZ Helpera (wersja danych 2), `snapshot()`/`importData()` do przenoszenia danych; `vault.js` – zaszyfrowany plik `.shz` (Argon2id z `hash-wasm` + AES-256-GCM); `compat.js` – zgodność z Electronem 22,
+- `store.js` – dane, migracja z WTZ Helpera i rozkładu dnia (wersja danych 3), `snapshot()`/`importData()` do przenoszenia danych; `vault.js` – zaszyfrowany plik `.shz` (Argon2id z `hash-wasm` + AES-256-GCM); `compat.js` – zgodność z Electronem 22,
 - `render.js` – DOCX i HTML/PDF; `documents.js` – odczyt orzeczeń, pseudonimizacja, dostosowania; `ai/` – tryby AI i strażnik,
 - `src/renderer/shell.js` i `shell.css` – okładka, kafelki, wybór roli, pasek górny; `scene.js` – ilustracje SVG (okładka, godło),
 - `src/renderer/app.js` – obszar roboczy: plany, oceny, modyfikacja IPR, terminy, dziennik, uczestnicy, profile, Centrum AI, ustawienia,

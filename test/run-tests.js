@@ -264,12 +264,69 @@ function freshStore() { return new Store(fs.mkdtempSync(path.join(os.tmpdir(), '
     }
   });
 
+  await t('Plan dzienny: od 8:30 wprowadzenie i przygotowanie, przerwy 10:30–10:45 i 13:30–13:45, praca właściwa od 10:45, po 13:45 omówienie i porządek', async () => {
+    const w = W('gospodarstwo');
+    const plan = PL.generatePlan({ id: 'd', type: 'week', start: '2026-11-23', workshop: w, general: G, participants: [jan], marks: store.data.marks, settings: store.settings, seed: 3 });
+    for (const d of plan.days) {
+      const B = d.blocks;
+      assert.deepStrictEqual(B.map((b) => `${b.start}-${b.end} ${b.kind}`), ['08:30-08:45 fixed', '08:45-09:30 general', '09:30-10:30 prep', '10:30-10:45 fixed', '10:45-13:30 activity', '13:30-13:45 fixed', '13:45-14:30 finish']);
+      const main = B[4];
+      assert(main.activityId && w.activities.some((a) => a.id === main.activityId));
+      assert.strictEqual(B[2].title, `Wprowadzenie do zajęć praktycznych: ${main.title}`);
+      assert(/Przygotowanie materiałów i miejsca pracy/.test(B[2].goal) && B[2].materials === main.materials);
+      assert.strictEqual(B[6].title, `Omówienie i wykończenie zadania: ${main.title}`);
+      assert(/Porządkowanie materiałów/.test(B[6].goal));
+      assert(/śniadaniowa.*5–10 minut/.test(B[3].title) && /obiadowa.*5–10 minut/.test(B[5].title));
+      assert(B[1].activityId && G.activities.some((a) => a.id === B[1].activityId), 'działania edukacyjne z profilu ogólnego');
+      assert(!/śniadani|obiad|kultura stołu|wyjście|trasa/i.test(B[1].title), 'bez posiłków i wyjść w porannym bloku: ' + B[1].title);
+    }
+    // zmiana zadania dnia → wprowadzenie i zakończenie podążają; ręcznie poprawiony tytuł zostaje
+    const d0 = plan.days[0];
+    const other = w.activities.find((a) => a.id !== d0.blocks[4].activityId && a.skills.length);
+    Object.assign(d0.blocks[4], { activityId: other.id, title: other.name, materials: other.materials });
+    d0.blocks[6].title = 'Sprzątanie kuchni'; d0.blocks[6].custom = true;
+    PL.syncLinked(plan);
+    assert.strictEqual(d0.blocks[2].title, `Wprowadzenie do zajęć praktycznych: ${other.name}`);
+    assert.strictEqual(d0.blocks[6].title, 'Sprzątanie kuchni');
+    assert.deepStrictEqual(PL.validatePlan(plan, w, G), []);
+    const m = PL.buildPlanModel(plan, { workshop: w, general: G, participants: [jan], settings: store.settings, scale: store.settings.scale });
+    const cells = JSON.stringify(m.blocks.filter((b) => b.kind === 'table'));
+    assert(cells.includes('10:30–10:45') && cells.includes('13:30–13:45') && cells.includes('Wprowadzenie do zajęć praktycznych'));
+    await renderDocx(m, {});
+  });
+
+  await t('Migracja rozkładu dnia: niezmieniony stary rozkład → nowy (przerwy, wprowadzenie, praca właściwa); własny rozkład zostaje', () => {
+    const { migrate } = require('../src/main/store');
+    const { OLD_SCHEDULES, WORKSHOPS } = require('../src/main/workshops-default');
+    const old = [
+      { start: '08:00', end: '08:30', kind: 'general', label: 'Powitanie, rozmowa poranna, omówienie planu dnia' },
+      { start: '08:30', end: '10:00', kind: 'activity', label: 'Zajęcia w pracowni' },
+      { start: '10:00', end: '10:30', kind: 'fixed', label: 'Przerwa śniadaniowa – trening samoobsługi i higieny' },
+      { start: '10:30', end: '12:00', kind: 'activity', label: 'Zajęcia w pracowni' },
+      { start: '12:00', end: '13:00', kind: 'general', label: 'Trening umiejętności społecznych / zaradności' },
+      { start: '13:00', end: '13:30', kind: 'fixed', label: 'Obiad – trening samoobsługi' },
+      { start: '13:30', end: '14:00', kind: 'fixed', label: 'Porządkowanie stanowisk pracy, podsumowanie dnia, samoocena uczestników' }
+    ];
+    const clone = (x) => JSON.parse(JSON.stringify(x));
+    const ws = clone(WORKSHOPS); ws.find((x) => x.id === 'psycholog').schedule = clone(OLD_SCHEDULES.psycholog); ws.find((x) => x.id === 'logopeda').schedule = [{ start: '09:00', end: '12:00', kind: 'activity', label: 'Moje' }];
+    const a = migrate({ version: 2, settings: { ...clone(store.settings), ai: { provider: 'none' }, schedule: clone(old) }, workshops: ws });
+    assert.strictEqual(a.version, 3);
+    assert.strictEqual(a.settings.schedule[3].start + '–' + a.settings.schedule[3].end, '10:30–10:45');
+    assert.strictEqual(a.workshops.find((x) => x.id === 'psycholog').schedule[2].start, '10:30');
+    assert.strictEqual(a.workshops.find((x) => x.id === 'logopeda').schedule[0].label, 'Moje');
+    const mine = [{ start: '08:00', end: '15:00', kind: 'activity', label: 'Własny' }];
+    const b = migrate({ version: 2, settings: { ...clone(store.settings), ai: { provider: 'none' }, schedule: clone(mine) }, workshops: clone(WORKSHOPS) });
+    assert.deepStrictEqual(b.settings.schedule, mine);
+  });
+
   await t('Psycholog i logopeda: własny rozkład dnia (zajęcia grupowe + indywidualne), plan miesięczny szczegółowy dzień po dniu', () => {
     const w = W('logopeda');
     const plan = PL.generatePlan({ id: 's', type: 'month', start: '2027-03-10', workshop: w, general: null, participants: [jan, anna], marks: store.data.marks, settings: store.settings, seed: 2 });
     assert.deepStrictEqual(PL.validatePlan(plan, w, null), []);
     for (const d of plan.days) {
-      assert.deepStrictEqual(d.blocks.map((b) => b.kind), ['activity', 'fixed', 'activity', 'fixed']);
+      assert.deepStrictEqual(d.blocks.map((b) => b.kind), ['prep', 'activity', 'fixed', 'fixed', 'activity', 'fixed', 'fixed']);
+      assert.deepStrictEqual(d.blocks.filter((b) => /Przerwa/.test(b.title)).map((b) => `${b.start}–${b.end}`), ['10:30–10:45', '13:30–13:45']);
+      assert(d.blocks[0].title.endsWith(d.blocks[1].title), 'wprowadzenie dotyczy pierwszych zajęć grupowych');
       assert(d.blocks.filter((b) => b.kind === 'activity').every((b) => w.activities.some((a) => a.id === b.activityId)));
     }
     const m = PL.buildPlanModel(plan, { workshop: w, general: null, participants: [jan, anna], settings: store.settings, scale: store.settings.scale });
@@ -539,7 +596,7 @@ function freshStore() { return new Store(fs.mkdtempSync(path.join(os.tmpdir(), '
     fs.writeFileSync(path.join(dir, 'wtzhelper-dane.json'), JSON.stringify({ version: 1, settings: { stances: oldSt, template: { monthDetail: true } }, workshops: [oldGen, oldOgr, { id: 'stolarska', name: 'Pracownia stolarska', areas: [], activities: [] }], participants: [{ id: 'x', firstName: 'A', lastName: 'B' }], plans: [], marks: [], assessments: [] }));
     const st = new Store(dir);
     assert(fs.existsSync(path.join(dir, 'sheherezada-dane.json')) && !fs.existsSync(path.join(dir, 'wtzhelper-dane.json')));
-    assert.strictEqual(st.data.version, 2);
+    assert.strictEqual(st.data.version, 3);
     assert.strictEqual(st.list('participants').length, 1);
     const ids = st.workshops.map((w) => w.id);
     for (const id of ['psycholog', 'logopeda', 'multimedialna', 'artystyczna', 'gospodarstwo', 'ogrodnicza', 'stolarska']) assert(ids.includes(id), id);
@@ -584,7 +641,7 @@ function freshStore() { return new Store(fs.mkdtempSync(path.join(os.tmpdir(), '
   await t('AI: dobór zajęć do planu – zajęcia spoza banku pracowni są odrzucane', async () => {
     const w = W('gospodarstwo');
     const plan = PL.generatePlan({ id: 'x', type: 'day', start: '2026-11-25', workshop: w, general: G, participants: [], marks: [], settings: store.settings, seed: 1 });
-    const [b0, b1] = plan.days[0].blocks.filter((b) => b.kind !== 'fixed');
+    const [b0, b1] = plan.days[0].blocks.filter((b) => b.kind === 'activity' || b.kind === 'general');
     let seen = '';
     const prov = { run: async ({ prompt }) => { seen = prompt; return { text: JSON.stringify({ bloki: [
       { blok: b1.id, id: 'gospodarstwo.z3', tytul: 'Pierniczki andrzejkowe', notatka: 'Wróżby przy pieczeniu.' },

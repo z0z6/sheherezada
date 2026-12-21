@@ -175,7 +175,7 @@ function fillDays(plan, dates, ctx, seed) {
       const src = slot.kind === 'activity' ? ctx.workshop : slot.kind === 'general' ? (ctx.general && ctx.general.id !== ctx.workshop.id ? ctx.general : null) : null;
       if (!src || !src.activities.length) return base;
       const month = X.parseIso(date).getMonth() + 1;
-      const usable = src.activities.filter((a) => a.skills.length && inSeason(a, month));
+      const usable = src.activities.filter((a) => a.skills.length && inSeason(a, month) && fitsSlot(a, slot));
       let pool = usable.filter((a) => !today.has(a.id));
       if (!pool.length) pool = usable.length ? usable : src.activities.filter((a) => a.skills.length);
       if (!pool.length) return base;
@@ -191,11 +191,49 @@ function fillDays(plan, dates, ctx, seed) {
       return { ...base, activityId: best.id, title: best.name, goal: best.goal || '', methods: best.methods || '', materials: best.materials || '', skills: [...best.skills], individual: slot.kind === 'activity' ? individualFor(ctx, best.skills, best.name) : [] };
     });
     yesterday = today;
-    newDays.push({ date, blocks, note: '' });
+    const day = { date, blocks, note: '' };
+    syncDay(day);
+    newDays.push(day);
   }
   plan.days = [...keep, ...newDays].sort((a, b) => a.date.localeCompare(b.date));
   return plan;
 }
+
+// Zajęcia ogólne w krótkim bloku (np. działania edukacyjne 8:45–9:30): bez posiłków (są w przerwach 10:30 i 13:30)
+// i bez wyjść poza warsztat, które nie mieszczą się w krótkim bloku.
+const minutes = (t) => { const [hh, mm] = String(t || '0:0').split(':').map(Number); return hh * 60 + (mm || 0); };
+function fitsSlot(a, slot) {
+  if (slot.kind !== 'general') return true;
+  const name = String(a.name || '');
+  if (/śniadani|obiad|posiłk|kultura stołu/i.test(name)) return false;
+  if (minutes(slot.end) - minutes(slot.start) < 90 && /wyjście|wycieczk|trasa|komunikacją miejską/i.test(name)) return false;
+  return true;
+}
+
+// Bloki powiązane z zadaniem dnia (pierwsze zajęcia z banku w bloku „activity”):
+//  • prep – rano: przedstawienie planu dnia, wprowadzenie, omówienie, działania edukacyjne, przygotowanie materiałów i miejsca pracy,
+//  • finish – po przerwie obiadowej: omówienie i wykończenie zadania, porządkowanie materiałów i stanowisk pracy.
+// Treść podąża za zmianą zajęć w planie, dopóki prowadzący nie poprawi tytułu bloku ręcznie (custom).
+const LINKED = {
+  prep: (m) => ({
+    title: m ? `Wprowadzenie do zajęć praktycznych: ${m.title}` : 'Wprowadzenie do zajęć praktycznych',
+    goal: m ? `Przedstawienie planu dnia. Wprowadzenie i omówienie zadania („${m.title}”): cel, kolejne etapy pracy, pokaz i zasady bezpieczeństwa. Działania edukacyjne związane z tematem zajęć. Przygotowanie materiałów i miejsca pracy.` : 'Przedstawienie planu dnia, wprowadzenie i omówienie zadania, działania edukacyjne, przygotowanie materiałów i miejsca pracy.',
+    methods: 'rozmowa kierowana, pokaz z instruktażem słownym, instruktaż bezpieczeństwa; praca grupowa',
+    materials: m ? m.materials || '' : ''
+  }),
+  finish: (m) => ({
+    title: m ? `Omówienie i wykończenie zadania: ${m.title}` : 'Omówienie i wykończenie zadania dnia',
+    goal: 'Wykończenie prac i ocena ich efektów, omówienie przebiegu dnia, samoocena uczestników. Porządkowanie materiałów, narzędzi i stanowisk pracy w pracowni.',
+    methods: 'rozmowa kierowana, samoocena, prace porządkowe; praca indywidualna i grupowa',
+    materials: ''
+  })
+};
+function syncDay(d) {
+  const main = d.blocks.find((b) => b.kind === 'activity' && b.activityId) || null;
+  for (const b of d.blocks) if (LINKED[b.kind] && !b.custom) Object.assign(b, LINKED[b.kind](main), { activityId: null, skills: [], individual: [] });
+  return d;
+}
+function syncLinked(plan) { for (const d of plan.days || []) syncDay(d); return plan; }
 
 // Cele planu: najbardziej potrzebne umiejętności spośród ćwiczonych w planie.
 function autoGoals(plan, ctx) {
@@ -532,4 +570,4 @@ function buildYearModel(plan, { workshop, participants, settings, blocks, p, hea
   return { blocks, format: { font: T.font, size: Number(T.fontSize) || 12, lineSpacing: Number(T.lineSpacing) || 1.15, marginCm: Number(T.marginCm) || 2, indent: false, landscape: T.landscapePlans !== false } };
 }
 
-module.exports = { generateYearPlan, regenerateYear, buildYearModel, scheduleFor, inSeason, isSpecialist, EVENTS, EVALUATION, individualFor, easter, holidays, planRange, workDays, weeksIn, themeFor, latestLevels, skillNeeds, makeCtx, generatePlan, regenerateDay, fillDays, autoGoals, validatePlan, buildPlanModel, planTitle, rangeLabel, allSkills, skillMap, rng };
+module.exports = { syncLinked, LINKED, generateYearPlan, regenerateYear, buildYearModel, scheduleFor, inSeason, isSpecialist, EVENTS, EVALUATION, individualFor, easter, holidays, planRange, workDays, weeksIn, themeFor, latestLevels, skillNeeds, makeCtx, generatePlan, regenerateDay, fillDays, autoGoals, validatePlan, buildPlanModel, planTitle, rangeLabel, allSkills, skillMap, rng };

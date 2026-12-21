@@ -2,7 +2,7 @@
 // Trwały magazyn danych w pliku JSON (zapis atomowy): ustawienia, pracownie, uczestnicy, plany, oceny.
 const fs = require('fs');
 const path = require('path');
-const { WORKSHOPS } = require('./workshops-default');
+const { WORKSHOPS, OLD_SCHEDULES } = require('./workshops-default');
 const MODES = ['none', 'local', 'codex', 'gemini', 'claude-code', 'api'];
 
 // Skala ocen cząstkowych: stopień opanowania umiejętności (0–4).
@@ -51,7 +51,21 @@ const IPR_REASONS = [
 ];
 
 // Rozkład dnia: bloki „activity” wypełnia bank zajęć pracowni, „general” – profil Umiejętności ogólne, „fixed” – stały tekst.
+// Dzień w warsztacie: od 8:30 przedstawienie planu dnia, wprowadzenie, działania edukacyjne i przygotowanie materiałów
+// oraz miejsca pracy; przerwy 10:30–10:45 (śniadaniowa) i 13:30–13:45 (obiadowa) – czasem dłuższe o 5–10 minut;
+// po 10:45 praca właściwa, po 13:45 omówienie i wykończenie zadania, porządkowanie materiałów pracowni.
+// kind: activity – zajęcia z banku pracowni, general – z profilu Umiejętności ogólne, prep/finish – powiązane z zadaniem dnia, fixed – stały tekst.
 const SCHEDULE = [
+  { start: '08:30', end: '08:45', kind: 'fixed', label: 'Powitanie i przedstawienie planu dnia' },
+  { start: '08:45', end: '09:30', kind: 'general', label: 'Działania edukacyjne' },
+  { start: '09:30', end: '10:30', kind: 'prep', label: 'Wprowadzenie do zajęć praktycznych, przygotowanie materiałów i miejsca pracy' },
+  { start: '10:30', end: '10:45', kind: 'fixed', label: 'Przerwa śniadaniowa – trening samoobsługi i higieny (bywa dłuższa o 5–10 minut)' },
+  { start: '10:45', end: '13:30', kind: 'activity', label: 'Praca właściwa – zajęcia praktyczne w pracowni' },
+  { start: '13:30', end: '13:45', kind: 'fixed', label: 'Przerwa obiadowa – trening samoobsługi (bywa dłuższa o 5–10 minut)' },
+  { start: '13:45', end: '14:30', kind: 'finish', label: 'Omówienie i wykończenie zadania, porządkowanie materiałów i stanowisk pracy' }
+];
+// Domyślne rozkłady z wcześniejszych wersji – zmieniane na nowe przy migracji, jeśli nikt ich nie poprawiał.
+const OLD_SCHEDULE = [
   { start: '08:00', end: '08:30', kind: 'general', label: 'Powitanie, rozmowa poranna, omówienie planu dnia' },
   { start: '08:30', end: '10:00', kind: 'activity', label: 'Zajęcia w pracowni' },
   { start: '10:00', end: '10:30', kind: 'fixed', label: 'Przerwa śniadaniowa – trening samoobsługi i higieny' },
@@ -120,7 +134,7 @@ const DEFAULT_SETTINGS = {
   ui: { theme: 'system', accent: 'fiolet' }
 };
 
-const DATA_VERSION = 2;
+const DATA_VERSION = 3;
 
 const DEFAULT_DATA = {
   version: DATA_VERSION,
@@ -190,6 +204,15 @@ function migrate(data) {
         } else data.workshops[i] = mergeProfile(data.workshops[i], fresh);
       }
       for (const w of data.workshops) if (!w.kind) w.kind = w.general ? 'general' : 'workshop';
+    }
+  }
+  if ((data.version || 1) < 3) {
+    // rozkład dnia: przerwy 10:30–10:45 i 13:30–13:45, wprowadzenie od 8:30, praca właściwa od 10:45 (gdy nie był zmieniany)
+    const same = (a, b) => JSON.stringify((a || []).map((x) => [x.start, x.end, x.kind, x.label])) === JSON.stringify(b.map((x) => [x.start, x.end, x.kind, x.label]));
+    if (!data.settings.schedule || same(data.settings.schedule, OLD_SCHEDULE)) data.settings.schedule = clone(SCHEDULE);
+    for (const w of Array.isArray(data.workshops) ? data.workshops : []) {
+      const fresh = WORKSHOPS.find((x) => x.id === w.id);
+      if (fresh && fresh.schedule && OLD_SCHEDULES[w.id] && same(w.schedule, OLD_SCHEDULES[w.id])) w.schedule = clone(fresh.schedule);
     }
   }
   data.version = DATA_VERSION;

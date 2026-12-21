@@ -7,13 +7,14 @@
   - Widoczność: po wybraniu roli `plans:list`/`assessments:list` zwracają tylko dokumenty tej roli (`visibleTo()` w `main.js`; plan – `workshopId`, ocena/wzór – `role`; dokument bez roli widzą wszyscy), a `*:get` cudzego dokumentu rzuca błąd. W oknie: `myWorkshops()`, `myProfiles()`, `tplForRole()`. Widok kierownika = `settings.shell.allDocs`. Zmiana roli przeładowuje dane (`Shell.setRole`).
 - Dokumenty:
   - `planner.js` – plany: miesięczny szczegółowy = `monthDetail: 'full'`, roczny = `type: 'year'` z `months[]`.
+  - Rozkład dnia (`SCHEDULE` w `store.js`, `SPECIALIST_DAY` w `workshops-default.js`): 8:30 plan dnia, działania edukacyjne, wprowadzenie i przygotowanie; przerwy 10:30–10:45 i 13:30–13:45 (bywają dłuższe o 5–10 min); 10:45 praca właściwa; 13:45 omówienie, wykończenie, porządek. Rodzaje bloków: `activity`, `general` (bez posiłków i krótkich wyjść – `fitsSlot`), `prep`/`finish` (opis zadania dnia – `syncLinked`, chyba że `custom`), `fixed`. Migracja niezmienionych starych rozkładów: `DATA_VERSION = 3`.
   - `assessment.js` – oceny: `half`, `year` (wzór „ocena efektów / okresowa ocena IPR”), `complex` (wzór „Ocena kompleksowa”, pkt 1–3 a–d, stanowisko z `subs`), `month`.
   - `ipr.js` – modyfikacja IPR: `type: 'iprmod'` w kolekcji `assessments`.
   - `deadlines.js` – terminy ocen.
   - `templates.js` + `templates-wtz.js` – „Wzory warsztatu” (ocena psychologiczna, IPR psychologa N/P/O, diagnoza funkcjonalna, kwestionariusz oceny kompleksowej, roczny program psychologa, sprawozdanie, plan pracy pracowni, roczny plan pracowni, zbiór rocznych planów). `scope`: participant / group / all; wzory pracowni mają `roles` – przy innej roli okno pyta o pracownię. Dokument: `type: 'tpl'`, `templateId`, `participantId` (null = grupa, `groupIds`), `data` sekcji. Pola `skills` w bankach muszą wskazywać istniejące umiejętności (test). W wzorach nie może być danych osobowych ani nazw miejscowości i instytucji z przesłanych dokumentów (test).
   - `render.js` zna blok `pagebreak`.
   - Układy według Standardów funkcjonowania WTZ (PFRON 2024). Terminy według rozporządzenia o WTZ i art. 10a ustawy o rehabilitacji.
-- Dane: `store.js`, plik `sheherezada-dane.json`, `DATA_VERSION = 2`.
+- Dane: `store.js`, plik `sheherezada-dane.json`, `DATA_VERSION = 3`.
   - Zaszyfrowany plik `.shz` (`vault.js`): Argon2id (`hash-wasm`, m 128 MiB, t 3, p 4, sól 32 B) + AES-256-GCM, nagłówek jako AAD, gzip przed szyfrowaniem, limity parametrów przy odczycie. IPC `vault:*` – odszyfrowane dane zostają w procesie głównym (do okna tylko podsumowanie). `store.snapshot()` (bez `settings.ai`) i `store.importData(data, 'merge'|'replace')`; przed wczytaniem kopia `sheherezada-dane.przed-wczytaniem-*.json`. W e2e: `SHZ_VAULT_FILE`. Nie osłabiaj parametrów ani wymagań co do hasła.
   - Migracja z WTZ Helpera (`wtzhelper-dane.json`, folder „WTZ Helper”) w `migrate()`/`mergeProfile()` i w `migrateLegacyData()` w `main.js`.
   - Nie usuwaj umiejętności z profili startowych bez migracji – stare oceny cząstkowe odwołują się do ich id.

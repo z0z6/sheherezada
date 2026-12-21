@@ -476,6 +476,13 @@ function dayCard(d, w, g) {
 function blockRow(b, w, g) {
   const wrap = h('div', { class: 'sub block-row k-' + b.kind });
   const time = h('div', { class: 'block-time' }, `${b.start}–${b.end}`);
+  if (b.kind === 'prep' || b.kind === 'finish') {
+    wrap.append(time, h('div', { class: 'block-main' },
+      h('div', { class: 'block-top' }, h('span', { class: 'chip ' + (b.kind === 'prep' ? 'purple' : 'orange') }, b.kind === 'prep' ? 'wprowadzenie' : 'zakończenie'),
+        h('input', { class: 'input full', value: b.title || '', title: 'Treść podąża za zadaniem dnia, dopóki jej nie zmienisz', oninput: (e) => { b.title = e.target.value; b.custom = true; touchPlan(); } })),
+      h('div', { class: 'muted small', style: { marginTop: '4px' } }, b.goal || '')));
+    return wrap;
+  }
   if (b.kind === 'fixed' || (b.kind === 'general' && !g) || (!b.activityId && b.kind !== 'activity')) {
     wrap.append(time, h('div', { class: 'block-main' }, h('input', { class: 'input full', value: b.title || '', oninput: (e) => { b.title = e.target.value; touchPlan(); } })));
     return wrap;
@@ -1352,7 +1359,7 @@ function templateSheet() {
 
 // Edytor rozkładu dnia (wspólny rozkład warsztatu albo rozkład specjalisty w profilu).
 function scheduleEditor(list, save, redraw, title, footer, kinds) {
-  const K = kinds || [{ value: 'activity', label: 'Zajęcia grupowe' }, { value: 'fixed', label: 'Stały punkt dnia' }];
+  const K = kinds || [{ value: 'prep', label: 'Wprowadzenie i przygotowanie' }, { value: 'activity', label: 'Zajęcia grupowe' }, { value: 'finish', label: 'Omówienie i porządkowanie' }, { value: 'fixed', label: 'Stały punkt dnia' }];
   return h('section', { class: 'group' }, h('div', { class: 'group-row' }, h('h3', { class: 'group-title' }, title)),
     h('div', { class: 'group-body', style: { padding: '8px 14px' } },
       list.map((sl, i) => h('div', { class: 'slot-row' },
@@ -1627,7 +1634,7 @@ function settingsScale() {
 function settingsSchedule() {
   const s = state.settings;
   const saveSch = () => saveSettings({ schedule: s.schedule }, true);
-  const kinds = [{ value: 'activity', label: 'Zajęcia w pracowni' }, { value: 'general', label: 'Zajęcia ogólne' }, { value: 'fixed', label: 'Stały punkt dnia' }];
+  const kinds = [{ value: 'prep', label: 'Wprowadzenie i przygotowanie (do zadania dnia)' }, { value: 'activity', label: 'Praca właściwa w pracowni' }, { value: 'general', label: 'Zajęcia ogólne' }, { value: 'finish', label: 'Omówienie, wykończenie i porządek (do zadania dnia)' }, { value: 'fixed', label: 'Stały punkt dnia / przerwa' }];
   const reset = (key, label) => h('button', { class: 'btn sm', onclick: () => sheet({ title: `Przywrócić domyślne: ${label}?`, body: h('p', null, 'Twoje zmiany w tej części zostaną zastąpione ustawieniami domyślnymi.'), actions: [{ label: 'Anuluj' }, { label: 'Przywróć', kind: 'danger', onClick: async () => { state.settings = await api.resetSettingsPart(key); render(); } }] }) }, iconEl('refresh', 12), 'Domyślne');
   return h('div', null,
     h('section', { class: 'group' }, h('div', { class: 'group-row' }, h('h3', { class: 'group-title' }, 'Rozkład dnia w warsztacie (pracownie)'), h('div', { class: 'spacer' }), reset('schedule', 'rozkład dnia')),
@@ -1639,7 +1646,7 @@ function settingsSchedule() {
           h('input', { class: 'input', style: { flex: 1 }, value: sl.label, onchange: (e) => { sl.label = e.target.value; saveSch(); } }),
           h('button', { class: 'icon-btn', title: 'Usuń blok', onclick: () => { s.schedule.splice(i, 1); saveSch().then(render); }, html: icon('x', 13) }))),
         h('button', { class: 'btn plain sm', onclick: () => { const last = s.schedule[s.schedule.length - 1]; s.schedule.push({ start: last ? last.end : '08:00', end: last ? last.end : '09:00', kind: 'activity', label: 'Zajęcia w pracowni' }); saveSch().then(render); } }, iconEl('plus', 12), 'Dodaj blok')),
-      h('p', { class: 'group-footer' }, 'Bloki „Zajęcia w pracowni” wypełnia bank zajęć danej pracowni, „Zajęcia ogólne” – profil Umiejętności ogólne, a „Stały punkt dnia” to tekst bez zmian (np. przerwa, posiłek). Psycholog i logopeda mają własny rozkład dnia – w ich profilu (Profile i zajęcia).')),
+      h('p', { class: 'group-footer' }, 'Domyślnie: od 8:30 przedstawienie planu dnia, działania edukacyjne i przygotowanie do zajęć praktycznych; przerwy 10:30–10:45 i 13:30–13:45 (bywają dłuższe o 5–10 minut); od 10:45 praca właściwa; od 13:45 omówienie i wykończenie zadania oraz porządek w pracowni. „Praca właściwa” wypełnia bank zajęć pracowni, „Zajęcia ogólne” – profil Umiejętności ogólne, bloki wprowadzenia i zakończenia opisują zadanie dnia, a „Stały punkt dnia” to tekst bez zmian (np. przerwa). Psycholog i logopeda mają własny rozkład dnia – w ich profilu (Profile i zajęcia).')),
     group('Planowanie', [
       row('Pomijaj dni ustawowo wolne od pracy', toggle(s.planning.skipHolidays !== false, (v) => saveSettings({ planning: { skipHolidays: v } }, true)), { icon: 'calendar', color: 'var(--red)' }),
       row('Zajęć w miesiącu planu rocznego', select([3, 4, 5, 6, 7, 8].map((n) => ({ value: String(n), label: String(n) })), String(s.planning.yearActivities || 5), (v) => saveSettings({ planning: { yearActivities: Number(v) } }, true)), { icon: 'calendar', color: 'var(--orange)' }),

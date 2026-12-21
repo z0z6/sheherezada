@@ -28,7 +28,7 @@ const steps = [
   step('okladka', `await E.until(() => document.querySelector('.cover-go')); E.ok('okładka');`),
   step('kafelki', `document.querySelector('.cover-go').click(); await E.wait(500); await E.until(() => document.querySelectorAll('.tile').length === 13); if (document.querySelector('.tb-role').textContent.includes('Psycholog')) E.ok('kafelki i rola');`),
   step('plan-miesieczny', `document.querySelectorAll('.tile')[0].click(); await E.click('Utwórz plan'); await E.until(() => state.view === 'plan' && state.plan && state.plan.type === 'month');
-    if (state.plan.days.every((d) => d.blocks.map((b) => b.kind).join() === 'activity,fixed,activity,fixed')) E.ok('plan psychologa');
+    if (state.plan.days.every((d) => d.blocks.map((b) => b.kind).join() === 'prep,activity,fixed,fixed,activity,fixed,fixed' && d.blocks.some((b) => b.start === '10:30' && b.end === '10:45') && d.blocks.some((b) => b.start === '13:30' && b.end === '13:45'))) E.ok('plan psychologa');
     await exportPlan(null, 'docx'); await exportPlan(null, 'pdf'); E.ok('eksport planu miesięcznego');`),
   step('plan-roczny', `await Shell.goHome(); document.querySelectorAll('.tile')[1].click(); await E.click('Utwórz plan'); await E.until(() => state.view === 'plan' && state.plan.type === 'year');
     if (state.plan.months.length === 12 && !state.planProblems.length) E.ok('plan roczny');

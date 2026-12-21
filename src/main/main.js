@@ -306,6 +306,7 @@ const preview = (model) => ({ html: renderBody(model), format: model.format, fon
 
 function planModel(plan) {
   const c = planCtx(plan);
+  PL.syncLinked(plan);
   return PL.buildPlanModel(plan, { ...c, participants: store.list('participants'), scale: store.settings.scale });
 }
 
@@ -598,6 +599,7 @@ function registerIpc() {
       const ctx = PL.makeCtx({ ...planCtx(plan), marks: store.data.marks, until: plan.to });
       for (const d of plan.days) for (const b of d.blocks) if (b.kind === 'activity') b.individual = PL.individualFor(ctx, b.skills || [], b.title);
     }
+    PL.syncLinked(plan);
     return store.put('plans', plan);
   });
   // date = tylko ten dzień; bez daty = cały plan (zachowuje tematy i uwagi)

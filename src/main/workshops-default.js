@@ -31,12 +31,26 @@ const ALL = undefined; // zajęcia całoroczne
 
 // Rozkład dnia specjalisty (psycholog, logopeda): bloki „activity” = zajęcia grupowe z banku profilu,
 // „fixed” = stały punkt dnia (zajęcia indywidualne według harmonogramu, konsultacje, dokumentacja).
+// Dzień specjalisty z tymi samymi przerwami co warsztat (10:30–10:45 i 13:30–13:45, czasem dłuższe o 5–10 minut).
 const SPECIALIST_DAY = (group1, indiv, group2, other) => [
+  { start: '08:30', end: '09:00', kind: 'prep', label: 'Przedstawienie planu dnia, wprowadzenie i przygotowanie materiałów do zajęć' },
+  { start: '09:00', end: '10:30', kind: 'activity', label: group1 },
+  { start: '10:30', end: '10:45', kind: 'fixed', label: 'Przerwa śniadaniowa uczestników (bywa dłuższa o 5–10 minut)' },
+  { start: '10:45', end: '12:30', kind: 'fixed', label: indiv },
+  { start: '12:30', end: '13:30', kind: 'activity', label: group2 },
+  { start: '13:30', end: '13:45', kind: 'fixed', label: 'Przerwa obiadowa uczestników (bywa dłuższa o 5–10 minut)' },
+  { start: '13:45', end: '14:30', kind: 'fixed', label: other }
+];
+const PSY_DAY = ['Zajęcia grupowe z psychologiem', 'Zajęcia i konsultacje indywidualne z uczestnikami (według harmonogramu)', 'Zajęcia grupowe z psychologiem', 'Konsultacje z rodzinami i opiekunami, współpraca z terapeutami, dokumentacja'];
+const LOG_DAY = ['Zajęcia logopedyczne grupowe', 'Terapia logopedyczna indywidualna (według harmonogramu)', 'Zajęcia grupowe – komunikacja w codziennych sytuacjach', 'Konsultacje, przygotowanie pomocy (tablice komunikacyjne), dokumentacja'];
+// rozkład z poprzedniej wersji – do migracji niezmienionych rozkładów specjalistów
+const OLD_SPECIALIST_DAY = (group1, indiv, group2, other) => [
   { start: '08:30', end: '09:30', kind: 'activity', label: group1 },
   { start: '09:30', end: '12:00', kind: 'fixed', label: indiv },
   { start: '12:30', end: '13:30', kind: 'activity', label: group2 },
   { start: '13:30', end: '14:30', kind: 'fixed', label: other }
 ];
+const OLD_SCHEDULES = { psycholog: OLD_SPECIALIST_DAY(...PSY_DAY), logopeda: OLD_SPECIALIST_DAY(...LOG_DAY) };
 
 const WORKSHOPS = [
   // ─────────────────────────── umiejętności ogólne ───────────────────────────
@@ -68,7 +82,7 @@ const WORKSHOPS = [
   // ─────────────────────────── psycholog ───────────────────────────
   W('psycholog', {
     kind: 'specialist', role: 'psycholog', short: 'Psycholog', name: 'Psycholog',
-    schedule: SPECIALIST_DAY('Zajęcia grupowe z psychologiem', 'Zajęcia i konsultacje indywidualne z uczestnikami (według harmonogramu)', 'Zajęcia grupowe z psychologiem', 'Konsultacje z rodzinami i opiekunami, współpraca z terapeutami, dokumentacja')
+    schedule: SPECIALIST_DAY(...PSY_DAY)
   },
     'Wsparcie psychologiczne uczestników warsztatu: rozwijanie funkcji poznawczych, umiejętności rozpoznawania i regulowania emocji, kompetencji społecznych, motywacji i samostanowienia. Zajęcia grupowe (trening umiejętności społecznych, relaksacja, psychoedukacja, trening poznawczy) oraz praca indywidualna.',
     ['Wspieranie rozwoju i podtrzymywanie sprawności funkcji poznawczych.', 'Rozwijanie umiejętności rozpoznawania, nazywania i regulowania emocji.', 'Kształtowanie umiejętności społecznych, asertywności i konstruktywnego rozwiązywania konfliktów.', 'Wzmacnianie motywacji, poczucia własnej wartości i prawa do samostanowienia (self-adwokatura).', 'Przygotowanie emocjonalne i motywacyjne do podjęcia zatrudnienia.'],
@@ -98,7 +112,7 @@ const WORKSHOPS = [
   // ─────────────────────────── logopeda ───────────────────────────
   W('logopeda', {
     kind: 'specialist', role: 'logopeda', short: 'Logopeda', name: 'Logopeda',
-    schedule: SPECIALIST_DAY('Zajęcia logopedyczne grupowe', 'Terapia logopedyczna indywidualna (według harmonogramu)', 'Zajęcia grupowe – komunikacja w codziennych sytuacjach', 'Konsultacje, przygotowanie pomocy (tablice komunikacyjne), dokumentacja')
+    schedule: SPECIALIST_DAY(...LOG_DAY)
   },
     'Terapia logopedyczna uczestników warsztatu: rozwijanie rozumienia i nadawania mowy, usprawnianie aparatu artykulacyjnego, oddechu i fonacji, komunikacja funkcjonalna w codziennych sytuacjach oraz komunikacja wspomagająca i alternatywna (AAC).',
     ['Usprawnianie sprawności aparatu mowy, oddechu i fonacji.', 'Rozwijanie rozumienia mowy i słownika biernego oraz czynnego.', 'Doskonalenie budowania wypowiedzi i prowadzenia dialogu.', 'Wprowadzanie i utrwalanie komunikacji wspomagającej i alternatywnej (AAC).', 'Rozwijanie komunikacji funkcjonalnej potrzebnej w życiu codziennym i w pracy.'],
@@ -269,4 +283,4 @@ const ROLES = [
   { id: 'ogrodnicza', label: 'Ogrodniczo-florystyczna', icon: 'leaf', color: '#2e8b4e', kind: 'workshop', title: 'terapeuta zajęciowy', desc: 'Uprawa i pielęgnacja roślin w rytmie pór roku, prace porządkowe, florystyka: bukiety, stroiki, wieńce, kiermasze.' }
 ];
 
-module.exports = { WORKSHOPS, ROLES, SPECIALIST_DAY };
+module.exports = { OLD_SCHEDULES, WORKSHOPS, ROLES, SPECIALIST_DAY };
