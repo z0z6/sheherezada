@@ -1,0 +1,91 @@
+{
+  "name": "sheherezada",
+  "productName": "Sheherezada",
+  "version": "2.0.0",
+  "description": "Sheherezada – dokumenty warsztatu terapii zajęciowej dla psychologa, logopedy i terapeutów pracowni: plany pracy (miesięczne szczegółowe, roczne ogólne), oceny półroczne i roczne, modyfikacje IPR i oceny kompleksowe. Dane uczestników zostają na komputerze.",
+  "main": "src/main/main.js",
+  "author": "z0z6",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "postinstall": "node scripts/copy-vendor.js",
+    "start": "electron .",
+    "test": "node test/run-tests.js",
+    "test:e2e": "node test/e2e.js",
+    "dist:linux": "electron-builder --linux AppImage deb --publish never",
+    "dist:win": "electron-builder --win nsis portable --publish never",
+    "dist:win7": "node scripts/build-win7.js",
+    "icon": "python3 scripts/make-icon.py"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.8.0",
+    "jszip": "^3.10.2"
+  },
+  "devDependencies": {
+    "@fontsource-variable/cinzel": "^5.3.1",
+    "@fontsource-variable/inter": "^5.0.0",
+    "@fontsource/cinzel-decorative": "^5.3.1",
+    "@tesseract.js-data/pol": "^1.0.0",
+    "electron": "^45.3.2",
+    "electron-builder": "^26.0.0",
+    "pdfjs-dist": "^6.5.438",
+    "tesseract.js": "^7.0.0"
+  },
+  "build": {
+    "appId": "pl.z0z6.sheherezada",
+    "productName": "Sheherezada",
+    "artifactName": "Sheherezada-${version}-${os}-${arch}.${ext}",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json",
+      "!**/*.map"
+    ],
+    "afterPack": "build/afterPack.js",
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "executableName": "sheherezada",
+      "icon": "build/icon.png",
+      "category": "Office",
+      "synopsis": "Sheherezada – plany pracy, oceny i IPR w WTZ",
+      "maintainer": "z0z6 <z0z6@users.noreply.github.com>",
+      "syncDesktopName": true
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "build/icon.png"
+    },
+    "portable": {
+      "artifactName": "Sheherezada-${version}-portable.${ext}"
+    },
+    "deb": {
+      "artifactName": "Sheherezada-${version}-linux-${arch}.deb"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowElevation": false,
+      "artifactName": "Sheherezada-${version}-instalator.${ext}",
+      "shortcutName": "Sheherezada",
+      "uninstallDisplayName": "Sheherezada",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": false,
+      "runAfterFinish": true
+    }
+  },
+  "desktopName": "sheherezada.desktop",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/z0z6/wtzhelper.git"
+  }
+}

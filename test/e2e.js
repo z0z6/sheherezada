@@ -1,0 +1,108 @@
+'use strict';
+// Test całej aplikacji w Electronie: okładka → kafelki → plan miesięczny i roczny, ocena półroczna,
+// modyfikacja IPR (z przeniesieniem do karty), ocena kompleksowa, terminy ocen, wzory warsztatu, eksport DOCX i PDF.
+//   xvfb-run -a -s "-screen 0 1400x900x24" npm run test:e2e
+// SHZ_ELECTRON=<ścieżka> – inny Electron (np. 22 dla Windows 7); SHZ_E2E_SHOTS=1 – zostaw zrzuty ekranu.
+const { spawnSync } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const JSZip = require('jszip');
+const { seed } = require('./seed');
+
+const root = path.join(__dirname, '..');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shz-e2e-'));
+const data = path.join(tmp, 'dane'), shots = path.join(tmp, 'zrzuty'), out = path.join(tmp, 'eksport');
+seed(data, 'psycholog', true);
+
+const H = `window.E = window.E || {
+  wait: (ms) => new Promise((r) => setTimeout(r, ms)),
+  async until(f, t = 10000) { const s = Date.now(); while (!f()) { if (Date.now() - s > t) throw new Error('czekam za długo: ' + f); await E.wait(60); } },
+  btn: (t) => [...document.querySelectorAll('.sheet-overlay button')].find((b) => b.textContent.trim().startsWith(t)),
+  async click(t) { await E.until(() => E.btn(t)); E.btn(t).click(); },
+  log: [], ok(name) { E.log.push(name); }
+};`;
+const step = (name, body) => `${name}=${encodeURIComponent(`(async () => { ${H} try { ${body} } catch (e) { E.log.push('BŁĄD ${name}: ' + e.message); } })()`)}`;
+const steps = [
+  step('okladka', `await E.until(() => document.querySelector('.cover-go')); E.ok('okładka');`),
+  step('kafelki', `document.querySelector('.cover-go').click(); await E.wait(500); await E.until(() => document.querySelectorAll('.tile').length === 13); if (document.querySelector('.tb-role').textContent.includes('Psycholog')) E.ok('kafelki i rola');`),
+  step('plan-miesieczny', `document.querySelectorAll('.tile')[0].click(); await E.click('Utwórz plan'); await E.until(() => state.view === 'plan' && state.plan && state.plan.type === 'month');
+    if (state.plan.days.every((d) => d.blocks.map((b) => b.kind).join() === 'activity,fixed,activity,fixed')) E.ok('plan psychologa');
+    await exportPlan(null, 'docx'); await exportPlan(null, 'pdf'); E.ok('eksport planu miesięcznego');`),
+  step('plan-roczny', `await Shell.goHome(); document.querySelectorAll('.tile')[1].click(); await E.click('Utwórz plan'); await E.until(() => state.view === 'plan' && state.plan.type === 'year');
+    if (state.plan.months.length === 12 && !state.planProblems.length) E.ok('plan roczny');
+    await exportPlan(null, 'docx'); E.ok('eksport planu rocznego');`),
+  step('ocena-polroczna', `await Shell.goHome(); document.querySelectorAll('.tile')[3].click(); await E.click('Utwórz'); await E.until(() => state.view === 'assess' && state.assess.type === 'half');
+    if (state.assess.workshopIds.join() === 'psycholog' && state.stats && state.stats.rated) E.ok('ocena półroczna psychologa');
+    await exportAssess(null, 'docx'); E.ok('eksport oceny półrocznej');`),
+  step('modyfikacja-ipr', `await Shell.goHome(); document.querySelectorAll('.tile')[5].click(); await E.click('Utwórz'); await E.until(() => state.view === 'iprmod');
+    const pid = state.assess.participantId; const n = state.assess.goals.filter((g) => g.decision !== 'zakonczenie').length;
+    await api.iprApply(state.assess.id); const p = (await api.listParticipants()).find((x) => x.id === pid);
+    if (n && p.iprGoals.length === n && p.iprModifiedAt) E.ok('modyfikacja IPR w karcie');
+    await exportAssess(null, 'docx'); E.ok('eksport modyfikacji IPR');`),
+  step('ocena-kompleksowa', `await Shell.goHome(); document.querySelectorAll('.tile')[6].click(); await E.click('Utwórz'); await E.until(() => state.view === 'assess' && state.assess.type === 'complex');
+    if (state.assess.workshopIds.includes('psycholog') && state.assess.workshopIds.includes('logopeda') && state.assess.readiness) E.ok('ocena kompleksowa');
+    await exportAssess(null, 'pdf'); E.ok('eksport oceny kompleksowej');`),
+  step('terminy', `await Shell.goHome(); document.querySelectorAll('.tile')[7].click(); await E.until(() => document.querySelectorAll('.tbl.deadlines tbody tr').length > 0); E.ok('terminy ocen');`),
+  step('ocena-psychologiczna', `await Shell.goHome(); document.querySelectorAll('.tile')[9].click(); await E.click('Utwórz'); await E.until(() => state.view === 'tpl' && state.assess.templateId === 'psych-ocena');
+    if (state.assess.data.bank.a.length && document.querySelectorAll('.pair-row').length > 40) E.ok('ocena psychologiczna ze wzoru');
+    await exportAssess(null, 'docx'); E.ok('eksport oceny psychologicznej');`),
+  step('ipr-psycholog', `await Shell.goHome(); document.querySelectorAll('.tile')[10].click(); await E.click('Utwórz'); await E.until(() => state.view === 'tpl' && state.assess.templateId === 'psych-ipr');
+    if (Object.values(state.assess.data.npo).some((v) => v === 'O' || v === 'P' || v === 'N')) E.ok('IPR psychologa N/P/O');`),
+  step('kwestionariusz', `await Shell.goHome(); document.querySelectorAll('.tile')[12].click(); await E.until(() => state.view === 'templates'); newTemplateSheet({ templateId: 'kwestionariusz' }); await E.click('Utwórz'); await E.until(() => state.view === 'tpl' && state.assess.templateId === 'kwestionariusz');
+    if (Object.values(state.assess.data.kryteria.score).some((x) => x.value)) E.ok('kwestionariusz oceny kompleksowej');
+    await exportAssess(null, 'pdf'); E.ok('eksport kwestionariusza');`),
+  step('sprawozdanie', `await go('templates'); newTemplateSheet({ templateId: 'sprawozdanie' }); await E.click('Utwórz'); await E.until(() => state.view === 'tpl' && state.assess.templateId === 'sprawozdanie');
+    if (!state.assess.participantId && state.assess.data.wstep.text.includes('opieką psychologiczną')) E.ok('sprawozdanie grupy');
+    await exportAssess(null, 'docx'); E.ok('eksport sprawozdania');`),
+  step('plan-pracowni', `await go('templates'); newTemplateSheet({ templateId: 'plan-pracowni' }); await E.click('Utwórz'); await E.until(() => state.view === 'tpl' && state.assess.templateId === 'plan-pracowni');
+    if (state.assess.role === 'multimedialna' && state.assess.data.tematy.rows.length > 3 && state.assess.data.metody.rows.length) E.ok('plan pracy pracowni');
+    await exportAssess(null, 'docx'); E.ok('eksport planu pracowni');`),
+  step('plany-roczne', `await go('templates'); newTemplateSheet({ templateId: 'plany-roczne' }); await E.click('Utwórz'); await E.until(() => state.view === 'tpl' && state.assess.templateId === 'plany-roczne');
+    await exportAssess(null, 'docx'); E.ok('zbiór rocznych planów pracowni');`),
+  step('centrum-ai', `await go('ai'); if (document.querySelector('.content').textContent.includes('Centrum AI')) E.ok('centrum AI'); console.log('E2E:' + JSON.stringify(E.log));`)
+];
+
+const electron = process.env.SHZ_ELECTRON || require('electron');
+const r = spawnSync(electron, [root, '--no-sandbox', '--disable-gpu'], {
+  env: { ...process.env, SHZ_DATA_DIR: data, SHZ_SHOTS: shots, SHZ_EXPORT_DIR: out, SHZ_STEPS: steps.join(','), SHZ_WAIT: '400' },
+  encoding: 'utf8', timeout: 240000
+});
+const outText = `${r.stdout}\n${r.stderr}`;
+const m = /E2E:(\[.*\])/.exec(outText);
+const log = m ? JSON.parse(m[1]) : [];
+const expected = ['okładka', 'kafelki i rola', 'plan psychologa', 'eksport planu miesięcznego', 'plan roczny', 'eksport planu rocznego', 'ocena półroczna psychologa', 'eksport oceny półrocznej', 'modyfikacja IPR w karcie', 'eksport modyfikacji IPR', 'ocena kompleksowa', 'eksport oceny kompleksowej', 'terminy ocen', 'ocena psychologiczna ze wzoru', 'eksport oceny psychologicznej', 'IPR psychologa N/P/O', 'kwestionariusz oceny kompleksowej', 'eksport kwestionariusza', 'sprawozdanie grupy', 'eksport sprawozdania', 'plan pracy pracowni', 'eksport planu pracowni', 'zbiór rocznych planów pracowni', 'centrum AI'];
+
+(async () => {
+  let fail = 0;
+  for (const e of expected) { const ok = log.includes(e); if (!ok) fail++; console.log(ok ? '✓' : '✗', e); }
+  for (const l of log.filter((x) => x.startsWith('BŁĄD'))) { console.log('✗', l); fail++; }
+  const files = fs.existsSync(out) ? fs.readdirSync(out) : [];
+  const want = [/^Plan miesięczny – Psycholog/, /^Plan roczny – Psycholog/, /^Ocena półroczna – /, /^Modyfikacja IPR – /, /^Ocena kompleksowa – .*\.pdf$/, /^Ocena psychologiczna – .*\.docx$/, /^Kwestionariusz oceny kompleksowej – .*\.pdf$/, /^Sprawozdanie roczne z pracy – grupa.*\.docx$/, /^Plan pracy pracowni – Multimedialna – .*\.docx$/, /^Roczne plany pracowni – zbiór – \d{4}\.docx$/];
+  for (const w of want) { const f = files.find((x) => w.test(x)); if (!f) fail++; console.log(f ? '✓' : '✗', 'plik', f || w); }
+  const docx = files.find((x) => /^Modyfikacja IPR.*\.docx$/.test(x));
+  if (docx) {
+    const xml = await (await JSZip.loadAsync(fs.readFileSync(path.join(out, docx)))).file('word/document.xml').async('string');
+    const ok = xml.includes('MODYFIKACJA INDYWIDUALNEGO PROGRAMU REHABILITACJI') && xml.includes('Cel zindywidualizowany');
+    if (!ok) fail++;
+    console.log(ok ? '✓' : '✗', 'treść DOCX modyfikacji IPR');
+  }
+  const psy = files.find((x) => /^Ocena psychologiczna.*\.docx$/.test(x));
+  if (psy) {
+    const xml = await (await JSZip.loadAsync(fs.readFileSync(path.join(out, psy)))).file('word/document.xml').async('string');
+    const ok = xml.includes('OCENA PSYCHOLOGICZNA') && xml.includes('Wnioski do dalszej pracy');
+    if (!ok) fail++;
+    console.log(ok ? '✓' : '✗', 'treść DOCX oceny psychologicznej');
+  }
+  const zb = files.find((x) => /^Roczne plany pracowni/.test(x));
+  if (zb) {
+    const xml = await (await JSZip.loadAsync(fs.readFileSync(path.join(out, zb)))).file('word/document.xml').async('string');
+    const ok = xml.includes('ROCZNE PLANY PRACOWNI') && (xml.match(/Załącznik nr/g) || []).length === 4 && xml.includes('w:type="page"');
+    if (!ok) fail++;
+    console.log(ok ? '✓' : '✗', 'treść DOCX zbioru rocznych planów');
+  }
+  if (fail) { console.log(outText.split('\n').filter((l) => /renderer|Error|BŁĄD/.test(l)).slice(0, 30).join('\n')); }
+  console.log(fail ? `\n${fail} błędów (zrzuty: ${shots})` : '\nTest e2e zakończony powodzeniem.');
+  if (!process.env.SHZ_E2E_SHOTS && !fail) fs.rmSync(tmp, { recursive: true, force: true });
+  process.exit(fail ? 1 : 0);
+})();

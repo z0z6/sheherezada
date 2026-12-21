@@ -1,0 +1,40 @@
+# Sheherezada – wskazówki dla pracy nad repo
+
+- Aplikacja dla WTZ (dawniej WTZ Helper), siostra Djina (z0z6/djin): okładka → kafelki z wyborem roli → obszar roboczy. Interfejs, dokumenty i komunikaty commitów po polsku.
+- Role = profile w `src/main/workshops-default.js` (`ROLES`): psycholog, logopeda, pracownie multimedialna i aktywizacji zawodowej, gospodarstwa domowego, artystyczno-integracyjna, ogrodniczo-florystyczna + wspólne „Umiejętności ogólne”.
+  - Obszar ma `ipr` (I/II/III) i opcjonalnie `zat` (a–d). Zajęcia mogą mieć `months`. Specjaliści (`kind: 'specialist'`) mają własny `schedule` i grupę = uczestnicy z `support` (gdy nikogo nie zaznaczono – wszyscy).
+  - Test sprawdza, że każde zajęcie używa tylko umiejętności z profilu i że id są unikalne (obszar i umiejętność nie mogą mieć tego samego id).
+- Dokumenty:
+  - `planner.js` – plany: miesięczny szczegółowy = `monthDetail: 'full'`, roczny = `type: 'year'` z `months[]`.
+  - `assessment.js` – oceny: `half`, `year` (wzór „ocena efektów / okresowa ocena IPR”), `complex` (wzór „Ocena kompleksowa”, pkt 1–3 a–d, stanowisko z `subs`), `month`.
+  - `ipr.js` – modyfikacja IPR: `type: 'iprmod'` w kolekcji `assessments`.
+  - `deadlines.js` – terminy ocen.
+  - `templates.js` + `templates-wtz.js` – „Wzory warsztatu” (ocena psychologiczna, IPR psychologa N/P/O, diagnoza funkcjonalna, kwestionariusz oceny kompleksowej, roczny program psychologa, sprawozdanie, plan pracy pracowni, roczny plan pracowni, zbiór rocznych planów). `scope`: participant / group / all; wzory pracowni mają `roles` – przy innej roli okno pyta o pracownię. Dokument: `type: 'tpl'`, `templateId`, `participantId` (null = grupa, `groupIds`), `data` sekcji. Pola `skills` w bankach muszą wskazywać istniejące umiejętności (test). W wzorach nie może być danych osobowych ani nazw miejscowości i instytucji z przesłanych dokumentów (test).
+  - `render.js` zna blok `pagebreak`.
+  - Układy według Standardów funkcjonowania WTZ (PFRON 2024). Terminy według rozporządzenia o WTZ i art. 10a ustawy o rehabilitacji.
+- Dane: `store.js`, plik `sheherezada-dane.json`, `DATA_VERSION = 2`.
+  - Migracja z WTZ Helpera (`wtzhelper-dane.json`, folder „WTZ Helper”) w `migrate()`/`mergeProfile()` i w `migrateLegacyData()` w `main.js`.
+  - Nie usuwaj umiejętności z profili startowych bez migracji – stare oceny cząstkowe odwołują się do ich id.
+- Wygląd: motyw karminowo-złoty (`--accent #a3172f`, `--gold #c98d1f`). Okładka: obraz `src/renderer/assets/okladka.jpg` (Księżniczka Sheherezada z lampą; tekst na niebie po prawej, `#cover.photo`), baner kafelków `baner.jpg`; zapas SVG `princess()` w `scene.js`. Ikona = twarz z okładki (`scripts/make-icon.py`, Pillow). Kolumny kafelków: plany – szafir, oceny okresowe – szmaragd, kompleksowa – bursztyn, wzory – karmin.
+- Powłoka: `src/renderer/shell.js`, `shell.css`, `scene.js` (SVG: zapasowa okładka, godło w pasku).
+  - `shell.js` ładuje się po `app.js`. `init()` startuje na `DOMContentLoaded`.
+  - Zmienne CSS ustawiaj przez `style.setProperty` (helper `css()`). `h()` z `ui.js` nie obsługuje `--zmiennych` w `style`.
+  - Klasy powłoki nie mogą kolidować z `styles.css` (np. `.hero` jest zajęte – baner to `.sh-hero`).
+- Wybór modelu AI tylko w Centrum AI (widok `ai`, bez zakładki AI w Ustawieniach).
+- Prywatność:
+  - Okno bez sieci, AI tylko przez proces główny i strażnika (`aiChain` w `main.js`).
+  - OCR lokalny. Klucze w `safeStorage`.
+- Windows 7: Electron 22.3.27 (`scripts/build-win7.js`), zgodność w `src/main/compat.js` (`protocol.handle` → `registerBufferProtocol`).
+  - Chromium 108 nie zna `color-mix()` – dawaj wcześniej zwykły kolor jako zapas.
+  - Node 16 w procesie głównym: bez `fetch`, `structuredClone`, `Array.prototype.findLast/toSorted`.
+- Weryfikacja przed pushem:
+  - `npm test`,
+  - `xvfb-run -a -s "-screen 0 1400x900x24" npm run test:e2e`,
+  - to samo z `SHZ_ELECTRON=<electron 22>`.
+  - Zrzuty: `SHZ_DATA_DIR`, `SHZ_SHOTS`, `SHZ_STEPS`, `SHZ_WAIT`, `SHZ_EXPORT_DIR`. Dane pokazowe: `node test/seed.js <katalog> <rola> [nocover]`. Oglądaj zrzuty po zmianach wyglądu.
+- CI (`.github/workflows/build.yml`):
+  - `test` – unit + e2e na Electronie 45 i 22,
+  - `linux` – AppImage + deb,
+  - `windows` – NSIS + portable,
+  - `windows7` – portable na Electronie 22,
+  - `release` przy tagu `v*`.

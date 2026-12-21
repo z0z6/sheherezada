@@ -1,0 +1,190 @@
+# Sheherezada
+
+Sheherezada to aplikacja desktopowa dla **warsztatów terapii zajęciowej (WTZ)**. Działa na Windows 10/11, Windows 7/8.1 i Linuksie. Wcześniej nazywała się WTZ Helper. Jest siostrą Djina: ma baśniową okładkę – Księżniczkę Sheherezadę z magiczną lampą pod rozgwieżdżonym niebem pustyni, w karminowo-złotych barwach – i prosty ekran kafelków, z którego od razu tworzy się gotowy dokument.
+
+![Okładka](docs/zrzuty/1-okladka.jpg)
+
+## Dla kogo
+
+Na ekranie kafelków wybierasz swoją **rolę**. Ustawia ona profil, z którego powstają dokumenty: bank zajęć do planów, obszary ocen i grupę uczestników.
+
+| Rola | Profil (obszary ocen) |
+|---|---|
+| **Psycholog** | funkcje poznawcze, funkcjonowanie emocjonalne, umiejętności społeczne, motywacja i samostanowienie |
+| **Logopeda** | rozumienie i nadawanie mowy, artykulacja i sprawność aparatu mowy, komunikacja funkcjonalna i AAC, czytanie i pisanie funkcjonalne |
+| **Pracownia multimedialna i aktywizacji zawodowej** | obsługa komputera i urządzeń, dokumenty, internet, multimedia, aktywizacja zawodowa, postawy pracownicze |
+| **Pracownia gospodarstwa domowego** | posiłki, sprzęt AGD, porządek i higiena, planowanie, zakupy i budżet |
+| **Pracownia artystyczno-integracyjna** | techniki plastyczne, rękodzieło, muzyka, ruch i teatr, integracja i aktywność społeczna |
+| **Pracownia ogrodniczo-florystyczna** | uprawa i pielęgnacja roślin, prace porządkowe, florystyka, wyroby i kiermasze |
+
+Wspólny dla wszystkich uczestników jest profil **Umiejętności ogólne**: samoobsługa, komunikacja, funkcjonowanie społeczne, zaradność i przygotowanie do pracy.
+
+Każdy obszar jest przypisany do działu IPR według Standardów funkcjonowania WTZ (PFRON 2024):
+
+- **I** – samodzielne wykonywanie czynności życia codziennego,
+- **II** – umiejętności interpersonalne,
+- **III** – umiejętności potrzebne do podjęcia zatrudnienia.
+
+Dodatkowo obszar może mieć podpunkt oceny gotowości do zatrudnienia (a–d). Zajęcia sezonowe mają przypisane miesiące, np. wysiew nasion od lutego do kwietnia, a stroiki w listopadzie i grudniu.
+
+![Kafelki](docs/zrzuty/2-kafelki.jpg)
+
+## Dokumenty z kafelków
+
+**Plany pracy grupy**
+
+- **Plan miesięczny szczegółowy** – każdy dzień zajęć w osobnej tabeli: godziny, zajęcia, cel i rozwijane umiejętności, metody, materiały, praca indywidualna (najsłabsza umiejętność każdego uczestnika, nadzór przy narzędziach). Do tego tematy tygodni i tabela dostosowań do rodzaju i stopnia niepełnosprawności. Psycholog i logopeda mają własny rozkład dnia: zajęcia grupowe z banku profilu i bloki zajęć indywidualnych.
+- **Plan roczny ogólny** – miesiąc po miesiącu: tematyka i wydarzenia, 4–6 zajęć z banku (z uwzględnieniem pór roku), cele. Do tego cele roczne, zakres tematyczny, metody i formy, przewidywane efekty i sposób oceny.
+
+Plan składa się **wyłącznie z zajęć z banku profilu**, a Sheherezada sprawdza tę zgodność. Najczęściej wracają umiejętności, w których grupa ma najniższe oceny.
+
+**Oceny okresowe**, dla każdego uczestnika, z ocen w dzienniku:
+
+- **Ocena półroczna** – ocena indywidualnych efektów rehabilitacji przy udziale uczestnika. Ma rubrykę na uwagi i podpis uczestnika.
+- **Ocena roczna** – okresowa ocena realizacji IPR.
+
+Obie mają układ wzoru „Ocena indywidualnych efektów realizacji IPR / okresowa ocena realizacji IPR”:
+
+- tabela celów (dział, obszar, cel, ocena z diagnozy, ocena rezultatów, kontynuacja),
+- opis efektów,
+- ocena realizacji IPR,
+- zaangażowanie uczestnika,
+- czynniki wspierające i utrudniające,
+- współpraca z osobami wspierającymi,
+- wnioski.
+
+Psycholog, logopeda i terapeuta pracowni piszą **swoją część** oceny. Można też zrobić ocenę **całościową** z podpisami rady programowej.
+
+- **Modyfikacja IPR** – propozycje powstają z ocen z ostatnich 12 miesięcy:
+  - cel opanowany – zakończenie,
+  - spadek poziomu – modyfikacja,
+  - najsłabszy obszar każdego profilu bez celu – nowy cel (z metodami z banku zajęć, efektem, terminem i osobą odpowiedzialną).
+
+  Dokument ma układ schematu IPR: przyczyny modyfikacji, zmiany w programie, cele w działach I–III, zgoda uczestnika i podpisy. Przycisk *Do karty uczestnika* zapisuje nowe cele w karcie, a zakończone przenosi do historii programu.
+
+**Ocena kompleksowa** – przygotowuje ją rada programowa, nie rzadziej niż co 3 lata (pierwsza po 3–6 miesiącach terapii). Obejmuje pracownię, obszary ogólne, psychologa i logopedę. Układ według wzoru ze Standardów:
+
+1. samodzielność w czynnościach życia codziennego,
+2. umiejętności interpersonalne,
+3. gotowość do zatrudnienia:
+   - a) sprawność psychofizyczna,
+   - b) dojrzałość społeczna,
+   - c) dojrzałość zawodowa,
+   - d) sfera emocjonalno-motywacyjna,
+   - podsumowanie pod kątem zatrudnienia.
+
+Dalej są: realizacja IPR, wniosek, **stanowisko rady programowej** (art. 10a ust. 5 ustawy o rehabilitacji – zatrudnienie, kontynuacja z uzasadnieniem albo wsparcie poza warsztatem), załączniki i podpisy. Kafelek **Terminy ocen** pokazuje, kto czeka na ocenę półroczną, roczną albo kompleksową.
+
+Wszystko zapisuje się jako **DOCX** i **PDF**.
+
+| | |
+|---|---|
+| ![Plan roczny](docs/zrzuty/3-plan-roczny.jpg) | ![Modyfikacja IPR](docs/zrzuty/6-modyfikacja-ipr.jpg) |
+| ![Ocena półroczna](docs/zrzuty/5-ocena-polroczna.jpg) | ![Terminy ocen](docs/zrzuty/8-terminy-ocen.jpg) |
+
+## Wzory warsztatu
+
+Czwarta kolumna kafelków to dokumenty według wzorów stosowanych w warsztacie. Zbudowano je na podstawie przekazanej dokumentacji psychologa i rady programowej – z niej pochodzi wyłącznie układ i treść wzorów, bez żadnych danych osobowych. Kafelki zależą od roli (psycholog widzi swoje wzory, pracownie – plan pracy pracowni, roczny plan pracowni i kwestionariusz), a **Biblioteka wzorów** zawiera wszystkie:
+
+| Wzór | Dla | Co podpowiada Sheherezada |
+|---|---|---|
+| **Ocena psychologiczna** | uczestnika | bank 47 zdań w 5 sferach (emocjonalnej, motywacyjnej, poznawczej, komunikacyjnej, społecznej) w parach: *postęp w ocenianym okresie* ↔ *wniosek do dalszej pracy*; zaznacza je z dziennika ocen (wzrost poziomu → postęp, poziom poniżej 4 → dalsza praca) |
+| **IPR – terapia psychologiczna** | uczestnika | 25 umiejętności w sferach z oznaczeniem N/P/O (nauka, podtrzymywanie, opanowana) z poziomów w dzienniku; formy współpracy z rodziną, osoby odpowiedzialne |
+| **Diagnoza funkcjonalna** | uczestnika | 5 punktów: warunki życia, zaradność, rozwój społeczny i emocjonalny, poznawczy i komunikacja, kompetencje zawodowe – opisy z ocen obszarów |
+| **Kwestionariusz oceny kompleksowej** | uczestnika | strona decyzji rady programowej (art. 10a ust. 5, opcje 1–3 i a–c), 37 kryteriów w 3 sferach z opisem, podsumowania i ocena każdej sfery w skali do 10 |
+| **Roczny program terapii psychologicznej** | grupy | cele i czynności w 4 sferach, pozostałe zadania psychologa, przewidywane efekty, możliwe modyfikacje, tygodniowy podział godzin z sumą, rada programowa |
+| **Sprawozdanie roczne z pracy** | grupy (każda rola) | kogo objęto wsparciem (liczba osób, przyczyny niepełnosprawności), średni poziom i postęp w obszarach profilu, wnioski z najsłabszych umiejętności |
+| **Plan pracy pracowni** (miesięczny) | grupy pracowni | układ planów pracowni: cele działań, tematy przewodnie zajęć (z opisem), metody pracy, formy pracy, materiały i pomoce dydaktyczne, przewidywane efekty. Tematy to zajęcia z banku pracowni pasujące do miesiąca – najpierw sezonowe, potem te, których umiejętności grupa ma najsłabiej opanowane – z otwierającym tematem BHP i podsumowaniem miesiąca. Dla pracowni ogrodniczo-florystycznej w lipcu–październiku tematy pochodzą z dokumentacji warsztatu |
+| **Roczny plan pracowni** | grupy pracowni | załącznik do rocznych planów warsztatu: koszt materiałów i źródło finansowania, cele główne, zakres działań w ciągu roku, przewidywane efekty dla uczestników (dla pracowni multimedialnej i ogrodniczo-florystycznej – z dokumentacji warsztatu, dla pozostałych – z profilu) |
+| **Roczne plany pracowni – zbiór** | warsztatu | strona tytułowa „Roczne plany pracowni … na rok …” z listą załączników i roczne plany wszystkich pracowni, każdy od nowej strony – z zapisanych rocznych planów pracowni albo z profili |
+
+Teksty automatyczne odświeża przycisk **Z ocen**; tekst poprawiony ręcznie zostaje. Wszystko można zmienić przed zapisem do DOCX lub PDF.
+
+| | |
+|---|---|
+| ![Kafelki wzorów](docs/zrzuty/2b-kafelki-wzory.jpg) | ![Biblioteka wzorów](docs/zrzuty/10-wzory.jpg) |
+| ![Ocena psychologiczna](docs/zrzuty/12-ocena-psychologiczna.jpg) | ![Dokument oceny psychologicznej](docs/zrzuty/13-ocena-psychologiczna-dokument.jpg) |
+| ![IPR psychologa](docs/zrzuty/14-ipr-psycholog.jpg) | ![Kwestionariusz oceny kompleksowej](docs/zrzuty/11-kwestionariusz.jpg) |
+| ![Plan pracy pracowni](docs/zrzuty/15-plan-pracowni.jpg) | ![Dokument planu pracowni](docs/zrzuty/16-plan-pracowni-dokument.jpg) |
+
+## Dziennik ocen
+
+Oceny powstają z **ocen cząstkowych** w skali 0–4:
+
+- 0 – nie podejmuje,
+- 1 – pełna pomoc,
+- 2 – częściowa pomoc,
+- 3 – ukierunkowanie,
+- 4 – samodzielnie.
+
+Oceny wystawia się w siatce *umiejętność × uczestnik* za dany dzień. Kto nie prowadzi dziennika na bieżąco, klika w ocenie **Oceń teraz** i zaznacza obecne poziomy. Opisy obszarów, podsumowanie i zalecenia powstają same. Twoje poprawki zostają po przeliczeniu, a przycisk *Przywróć z ocen* odtwarza tekst automatyczny.
+
+## Dodatki
+
+Na dole ekranu kafelków są:
+
+- **Uczestnicy** – karta z orzeczeniem, dostosowaniami, celami IPR (z obszarem i działem) i wsparciem psychologa i logopedy. Import z Excela, CSV, XML albo wklejonej tabeli.
+- **Dokumenty i skany** – OCR orzeczeń i poprzednich ocen działa na komputerze (Tesseract, pdf.js).
+- **Profil i bank zajęć** – obszary, umiejętności, działy IPR, zajęcia z miesiącami, rozkład dnia specjalisty. Są też szablony pracowni z WTZ Helpera: plastyczna, stolarska, komputerowa, krawiecka, ceramiczna.
+- **Centrum AI** i **Ustawienia** – nagłówek warsztatu, skład rady, tytuły dokumentów, skala i zdania opisów, stanowiska rady, rozkład dnia, tematy miesięcy.
+
+Działają też plany dzienne i tygodniowe oraz ocena miesięczna.
+
+## AI i prywatność
+
+- AI jest **opcjonalne**. Wszystkie dokumenty powstają z profili i ocen bez AI.
+- Sposób pracy wybiera się wyłącznie w **Centrum AI**:
+  - bez AI,
+  - model lokalny (Ollama),
+  - konto ChatGPT, Gemini albo Claude (na darmowym planie działa tryb próbny),
+  - klucz API Claude – płatny, tylko po Twoim wyborze.
+- Do AI trafia tekst bez imion, nazwisk, PESEL, dat urodzenia i adresów. **Strażnik prywatności** blokuje wysyłkę, jeśli dane osobowe zostały w tekście.
+- Okno aplikacji nie ma dostępu do internetu, a skany nigdy nie wychodzą z komputera.
+
+## Dane
+
+- Wszystko jest w jednym pliku `sheherezada-dane.json` w folderze danych (*Ustawienia → Ogólne*).
+- Wersja przenośna trzyma dane obok pliku `.exe`, w folderze „Sheherezada - dane”.
+- **Dane z WTZ Helpera przenoszą się same** przy pierwszym uruchomieniu: uczestnicy, oceny, plany i skany. Profile gospodarstwa domowego i ogrodniczej dostają nową treść, ale zachowują dotychczasowe umiejętności, więc stare oceny nie giną. Nowe profile ról są dodawane.
+
+## Pobieranie
+
+GitHub Actions buduje przy każdej zmianie:
+
+- **Windows 10/11**: instalator `Sheherezada-…-instalator.exe` i wersję przenośną `Sheherezada-…-portable.exe`,
+- **Windows 7/8/8.1** (x64): `Sheherezada-…-win7-portable.exe` (Electron 22),
+- **Linux**: AppImage i pakiet deb.
+
+Pliki są w zakładce *Actions → przebieg → Artifacts*. Przy tagu `v*` trafiają do wydania.
+
+## Dla programistów
+
+```bash
+npm install
+npm test                                                    # testy logiki bez Electrona
+xvfb-run -a -s "-screen 0 1400x900x24" npm run test:e2e     # cała aplikacja w Electronie
+SHZ_ELECTRON=/ścieżka/electron-22 npm run test:e2e          # to samo na Electronie 22 (Windows 7)
+npm start
+```
+
+Struktura:
+
+- `src/main/workshops-default.js` – profile ról (obszary z działami IPR, bank zajęć, miesiące, rozkład dnia specjalistów) i lista `ROLES`; `workshops-extra.js` – szablony pracowni z WTZ Helpera,
+- `planner.js` – plany dzienne, tygodniowe, miesięczne (szczegółowe) i roczne, sezonowość, dokumenty planów,
+- `assessment.js` – oceny miesięczne, półroczne, roczne i kompleksowe (układy według Standardów WTZ),
+- `ipr.js` – modyfikacja IPR (propozycje, dokument, przeniesienie do karty); `deadlines.js` – terminy ocen,
+- `store.js` – dane, migracja z WTZ Helpera (wersja danych 2); `compat.js` – zgodność z Electronem 22,
+- `render.js` – DOCX i HTML/PDF; `documents.js` – odczyt orzeczeń, pseudonimizacja, dostosowania; `ai/` – tryby AI i strażnik,
+- `src/renderer/shell.js` i `shell.css` – okładka, kafelki, wybór roli, pasek górny; `scene.js` – ilustracje SVG (okładka, godło),
+- `src/renderer/app.js` – obszar roboczy: plany, oceny, modyfikacja IPR, terminy, dziennik, uczestnicy, profile, Centrum AI, ustawienia,
+- `test/run-tests.js`, `test/e2e.js`, `test/seed.js` (dane pokazowe).
+
+Zrzuty ekranu w trybie deweloperskim:
+
+```bash
+node test/seed.js /tmp/dane gospodarstwo nocover
+SHZ_DATA_DIR=/tmp/dane SHZ_SHOTS=/tmp/zrzuty SHZ_STEPS="kafelki,plan=<encodeURIComponent(JS)>" \
+  xvfb-run -a node_modules/electron/dist/electron . --no-sandbox
+```
+
+Okładka to obraz `src/renderer/assets/okladka.jpg` (1376×768; księżniczka po lewej, tekst na niebie po prawej), a baner ekranu kafelków to jego kadr `baner.jpg`. Bez tych plików Sheherezada rysuje okładkę w SVG (`scene.js`). Ikonę – twarz księżniczki z okładki – tworzy `npm run icon` (wymaga `pip install pillow`).
