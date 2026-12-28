@@ -1,6 +1,6 @@
 'use strict';
 /* global api, state, h, icon, toast, sheet, go, reloadData, flushAll, render, renderSidebar, errToast, Scene,
-   newPlanSheet, newAssessSheet, newTemplateSheet, openIntake, openOwnNew, roleId, roleDef, wsById, saveSettings, plural */
+   kitItems, groupOf, newPlanSheet, newAssessSheet, newTemplateSheet, openIntake, openOwnNew, roleId, roleDef, wsById, saveSettings, plural */
 // Powłoka Sheherezady (na wzór Djina): okładka → ekran kafelków z wyborem roli → obszar roboczy
 // (z paskiem „Kafelki” u góry). Każdy kafelek otwiera od razu właściwe miejsce i okno tworzenia dokumentu.
 
@@ -46,7 +46,7 @@ const Shell = (() => {
         const defs = state.info.templates || [];
         return [
           ...ids.map((id) => defs.find((d) => d.id === id)).filter(Boolean).map((d) => ({ id: 'tpl-' + d.id, title: d.title, icon: d.icon, desc: d.desc, run: () => go('templates').then(() => newTemplateSheet({ templateId: d.id })) })),
-          { id: 'own', title: 'Moje szablony', icon: 'scan', desc: 'Wrzuć swój druk (Word, skan, zdjęcie) – powstanie szablon do wypełniania', run: () => ((state.own || []).length ? go('templates') : openOwnNew()) },
+          { id: 'own', title: 'Moje dokumenty', icon: 'scan', desc: 'Wybór szablonów i własne druki (Word, skan, zdjęcie)', run: () => go('kit') },
           { id: 'templates', title: 'Biblioteka wzorów', icon: 'books', desc: roleId() === 'psycholog' ? 'Także diagnoza, kwestionariusz, sprawozdanie i roczne plany pracowni' : 'Także diagnoza, sprawozdanie, zbiór rocznych planów i wzory psychologa', run: () => go('templates') }
         ];
       }
@@ -149,6 +149,18 @@ const Shell = (() => {
       h('div', { class: 'tiles' }, (typeof g.tiles === 'function' ? g.tiles() : g.tiles).map((t, i) => tileEl(t, g, gi * 3 + i)))), { '--acc': acc, '--acc2': acc2, '--tint': tint, '--shadow': shadow, '--d': (gi * 100) + 'ms' });
   }
 
+  // trzy kroki: dokumenty → dane → komplet
+  function stepCards() {
+    const n = roleId() ? kitItems().length : 0; const own = roleId() ? kitItems().filter((c) => c.own).length : 0; const grp = roleId() ? groupOf(roleId()).length : state.participants.length;
+    const ready = n && grp;
+    const card = (no, id, title, text, status, ok, run, main) => h('button', { class: 'step-card' + (main ? ' main' : '') + (ok ? ' ok' : ''), 'data-step': id, onclick: () => openTask({ group: 'Zestaw', title, needsRole: true, run }) },
+      h('span', { class: 'step-no' }, ok && !main ? ic('check', 18, 2.4) : no), h('span', { class: 'step-txt' }, h('b', null, title), h('small', null, text), h('span', { class: 'step-st' }, status)), h('span', { class: 'tile-go', html: icon('chevronR', 18) }));
+    return h('section', { class: 'step-cards' },
+      card('1', 'kit', 'Moje dokumenty', 'Zaznacz, co Cię obowiązuje. Przyjmij szablon, zmień go albo wgraj swój.', !n ? 'zestaw jest pusty' : state.kit.chosen ? `${n} ${plural(n, 'dokument', 'dokumenty', 'dokumentów')}${own ? `, w tym ${own} ${plural(own, 'własny', 'własne', 'własnych')}` : ''}` : `propozycja: ${n} – sprawdź`, n && state.kit.chosen, () => go('kit')),
+      card('2', 'dane', 'Dane uczestników', 'Wrzuć orzeczenia, IPR i oceny – karty wypełnią się same.', grp ? `${grp} ${plural(grp, 'uczestnik', 'uczestników', 'uczestników')} w grupie` : 'brak uczestników', !!grp, () => (grp ? go('participants') : openIntake())),
+      card('3', 'komplet', 'Przygotuj komplet', 'Jedno kliknięcie: wszystkie dokumenty dla całej grupy.', ready ? 'można zaczynać' : 'najpierw kroki 1 i 2', false, () => go('prepare'), true));
+  }
+
   function roleChips() {
     const cur = roleId();
     return h('div', { class: 'role-chips' }, roles().map((r) => css(h('button', { class: 'role-chip' + (r.id === cur ? ' on' : ''), title: roleLabel(r), onclick: () => setRole(r.id) },
@@ -160,7 +172,7 @@ const Shell = (() => {
     const r = roleDef();
     const hints = state.settings.shell.hints !== false;
     const hint = !state.participants.length
-      ? 'Pierwszy raz? Wybierz swoją rolę, dodaj uczestników („Dodaj z dokumentów” – wrzucasz ich orzeczenia, IPR i oceny) i zacznij od planu miesięcznego.'
+      ? 'Pierwszy raz? Wybierz rolę i przejdź trzy kroki po kolei.'
       : !r ? 'Wybierz swoją rolę powyżej – plany, oceny i dziennik otworzą się od razu dla Twojego profilu.'
         : 'Oceny powstają z dziennika ocen. Nie prowadzisz go na bieżąco? W ocenie kliknij „Oceń teraz” i zaznacz obecne poziomy umiejętności.';
     el.replaceChildren(h('div', { class: 'home-wrap' },
@@ -168,13 +180,11 @@ const Shell = (() => {
         state.info.coverPhoto ? h('div', { class: 'sh-hero-art photo', title: 'Sheherezada' }) : h('div', { class: 'sh-hero-art', html: Scene.cover({ viewBox: '150 90 700 560', align: 'xMidYMid slice', id: 'hero' }) }),
         h('div', { class: 'sh-hero-txt' },
           h('h1', null, 'Czyja dziś ', h('em', null, 'opowieść'), '?'),
-          h('p', null, r ? `Twoja rola: ${roleLabel(r)}. Wybierz kafelek – resztę Sheherezada poprowadzi krok po kroku.` : 'Wybierz swoją rolę – Sheherezada dopasuje profil, bank zajęć i grupę uczestników.'),
+          h('p', null, r ? `Twoja rola: ${roleLabel(r)}. Trzy kroki i komplet gotowy.` : 'Wybierz swoją rolę – Sheherezada dopasuje profil, bank zajęć i grupę uczestników.'),
           roleChips(),
-          h('div', { class: 'steps' },
-            h('span', null, h('i', null, '1'), 'Wybierz rolę'),
-            h('span', null, h('i', null, '2'), 'Kliknij kafelek i wybierz grupę lub uczestnika'),
-            h('span', null, h('i', null, '3'), 'Popraw i pobierz: Word, PDF')))),
-      h('div', { class: 'groups' }, GROUPS.map(groupEl)),
+          )),
+      stepCards(),
+      h('details', { class: 'all-tasks', open: S.allTasks, ontoggle: (e) => { S.allTasks = e.target.open; } }, h('summary', null, ic('grid', 15), 'Wszystkie zadania – pojedyncze plany, oceny i wzory'), h('div', { class: 'groups' }, GROUPS.map(groupEl))),
       h('div', { class: 'more' }, MORE.map((m) => css(h('button', { class: 'more-tile', onclick: () => openTask({ group: 'Dane i narzędzia', title: m.label, run: m.run }) },
         h('span', { class: 'more-ic', html: icon(m.icon, 18) }),
         h('span', { class: 'more-txt' }, h('b', null, m.label), h('small', null, typeof m.hint === 'function' ? m.hint() : m.hint))), { '--acc': m.acc }))),
@@ -221,6 +231,7 @@ const Shell = (() => {
     try { await flushAll(); } catch (e) { errToast(e); }
     await saveSettings(patch, true);
     try { await reloadData(); } catch (e) { errToast(e); }
+    state.prep = null;
     if (['ownDoc', 'ownEdit', 'ownNew'].includes(state.view)) state.view = 'templates';
     if (state.view === 'plan' || state.view === 'assess' || state.view === 'iprmod' || state.view === 'tpl') state.view = { plan: 'plans', tpl: 'templates' }[state.view] || 'assessments';
     state.marks.workshopId = id || state.marks.workshopId;

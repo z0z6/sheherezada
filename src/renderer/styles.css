@@ -805,3 +805,45 @@ html[data-theme="dark"] .in-note td { color: var(--orange); }
 .own-people { display: grid; grid-template-columns: 1fr 1fr; max-height: 230px; }
 .own-inputs { grid-template-columns: repeat(3, 1fr); align-items: end; }
 @media (max-width: 1180px) { .own-grid { grid-template-columns: 1fr; } .own-side { position: static; order: -1; } .own-side .card { max-height: 340px; } }
+
+/* ─────────── zestaw dokumentów i komplet (kit.js) ─────────── */
+.kit-lead { font-size: 14.5px; line-height: 1.5; margin: 4px 0 16px; max-width: 760px; }
+.kit-view { min-height: 100%; display: flex; flex-direction: column; } .kit-view > .page { flex: 1; width: 100%; }
+.kit-page, .prep-page { padding-bottom: 24px; }
+.kit-group { margin-bottom: 16px; overflow: hidden; }
+.kit-group h3 { margin: 0; padding: 12px 18px; font-size: 13.5px; border-bottom: 1px solid var(--sep); background: var(--bg-2); }
+.kit-row { display: flex; align-items: center; gap: 14px; padding: 11px 18px; border-bottom: 1px solid var(--sep); }
+.kit-row:last-child { border-bottom: 0; }
+.kit-row:not(.on) .kit-ic, .kit-row:not(.on) .kit-txt { opacity: .62; }
+.kit-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 13px; cursor: pointer; }
+.kit-main input { width: 19px; height: 19px; accent-color: var(--accent); flex-shrink: 0; }
+.kit-ic { width: 36px; height: 36px; border-radius: 10px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; background: var(--accent-soft); color: var(--accent); }
+.kit-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; }
+.kit-txt b { font-size: 14px; font-weight: 650; }
+.kit-txt small { color: var(--text-2); font-size: 12.5px; line-height: 1.35; }
+.kit-acts { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.kit-acts .chip { margin-right: 6px; }
+.kit-foot { position: sticky; bottom: 0; z-index: 9; display: flex; align-items: center; gap: 12px; padding: 13px 28px; background: var(--card); border-top: 1px solid var(--sep-strong); font-size: 13.5px; }
+.kit-foot .spacer, .prep-head .spacer, .prep-bar .spacer { flex: 1; }
+.kc-row { display: flex; align-items: center; gap: 10px; margin-bottom: 7px; }
+.kc-row input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--accent); flex-shrink: 0; }
+.kc-extra { margin-bottom: 12px; }
+.prep-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 18px; align-items: start; }
+.prep-grid h3 { margin: 0 0 10px; font-size: 15px; }
+.prep-head { display: flex; align-items: baseline; gap: 4px; }
+.prep-doc, .prep-person { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--sep); padding: 5px 0; }
+.prep-doc .check, .prep-person .check { flex: 1; min-width: 0; font-size: 13.5px; cursor: pointer; }
+.prep-doc .check input, .prep-person .check input { width: 17px; height: 17px; flex-shrink: 0; }
+.prep-doc .check span { display: flex; flex-direction: column; }
+.prep-doc small { color: var(--text-2); font-size: 12.3px; }
+.prep-date { width: 132px; }
+.prep-people { max-height: 430px; overflow-y: auto; margin-bottom: 12px; }
+.prep-person button.chip { border: 0; cursor: pointer; }
+.prep-busy { display: flex; align-items: center; gap: 14px; }
+.prep-res { width: 100%; display: flex; align-items: center; gap: 13px; padding: 10px 18px; border: 0; border-bottom: 1px solid var(--sep); background: none; font: inherit; color: inherit; cursor: pointer; }
+.prep-res:last-child { border-bottom: 0; } .prep-res:hover { background: var(--bg-2); }
+.pr-ic { width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; }
+.pr-ic.ok { background: rgba(52, 199, 89, .16); color: #1f9d48; } .pr-ic.todo { background: rgba(255, 149, 0, .16); color: #c66f00; }
+.pr-go { color: var(--text-3); display: inline-flex; }
+.prep-bar { display: flex; align-items: center; gap: 12px; padding: 8px 28px; background: var(--accent-soft); font-size: 13px; }
+@media (max-width: 1180px) { .prep-grid { grid-template-columns: 1fr; } .kit-row { flex-wrap: wrap; } .kit-acts { margin-left: 32px; } }

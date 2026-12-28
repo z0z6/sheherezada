@@ -92,6 +92,20 @@ contextBridge.exposeInMainWorld('api', {
   intakeFile: (opts) => call('intake:file', opts),
   intakeGroup: (items) => call('intake:group', items),
   intakeSave: (opts) => call('intake:save', opts),
+  kit: {
+    get: () => call('kit:get'),
+    save: (items) => call('kit:save', items),
+    period: (id, date) => call('kit:period', id, date),
+    sections: (id) => call('kit:sections', id),
+    custom: (id, custom) => call('kit:custom', id, custom),
+    samplePreview: (id, custom) => call('kit:samplePreview', id, custom),
+    run: (opts) => call('kit:run', opts),
+    recheck: (docs) => call('kit:recheck', docs),
+    export: (opts) => call('kit:export', opts)
+  },
+  ownConvert: (opts) => call('own:convert', opts),
+  ownReplaces: (id, slot) => call('own:replaces', id, slot),
+  ownLook: (id, look) => call('own:look', id, look),
   ownList: () => call('own:list'),
   ownGet: (id) => call('own:get', id),
   ownAnalyze: (opts) => call('own:analyze', opts),
@@ -105,7 +119,7 @@ contextBridge.exposeInMainWorld('api', {
   openFile: (p) => call('shell:openFile', p),
   openExternal: (u) => call('shell:openExternal', u),
   on: (channel, fn) => {
-    const allowed = ['window:state', 'account:log', 'account:login', 'local:log', 'local:pull'];
+    const allowed = ['window:state', 'account:log', 'account:login', 'local:log', 'local:pull', 'kit:progress'];
     if (!allowed.includes(channel)) return () => {};
     const h = (_e, payload) => fn(payload);
     ipcRenderer.on(channel, h);

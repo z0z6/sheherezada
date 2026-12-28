@@ -390,12 +390,25 @@ function fieldAuto(f, ctx) {
 }
 
 // wartości dokumentu: pola automatyczne odświeżają się, poprawione ręcznie (auto: false) zostają
+// Rubryka „Umiejętność – Ocena” w tabeli druku: ostatni poziom tej umiejętności z dziennika ocen (gdy nazwa się zgadza).
+const stems = (s) => squash(s).split(' ').filter((w) => w.length > 3).map((w) => w.slice(0, 5));
+function markAuto(f, c) {
+  const m = /^(.+?)\s+–\s+(ocena|poziom|wynik|punkty|stopień opanowania)\b/i.exec(f.label);
+  if (!m || f.source || !c.person || !c.person.id) return '';
+  const want = stems(m[1]); if (!want.length) return '';
+  const ids = new Set([c.person.workshopId, c.doc.role].filter(Boolean));
+  const skills = (c.workshops || []).filter((w) => w.general || ids.has(w.id)).flatMap((w) => w.areas.flatMap((a) => a.skills));
+  const hits = skills.filter((s) => { const have = stems(s.name); return have.length === want.length && want.every((w) => have.includes(w)); });
+  if (hits.length !== 1) return '';
+  const last = (c.marks || []).filter((x) => x.participantId === c.person.id && x.skillId === hits[0].id && x.date >= c.doc.from && x.date <= c.doc.to).sort((a, b) => b.date.localeCompare(a.date))[0];
+  return last ? String(last.level) : '';
+}
 function refresh(doc, tpl, ctx) {
   const D = doc.data || (doc.data = {});
   const c = { ...ctx, doc };
   for (const f of tpl.fields) {
     const cur = D[f.id];
-    if (f.type === 'check') { if (!cur) D[f.id] = { on: false }; } else if (f.type === 'table') { if (!cur || !Array.isArray(cur.rows)) D[f.id] = { rows: [f.cols.map(() => ''), f.cols.map(() => ''), f.cols.map(() => '')] }; } else if (!cur || cur.auto !== false) D[f.id] = { text: fieldAuto(f, c), auto: true };
+    if (f.type === 'check') { if (!cur) D[f.id] = { on: false }; } else if (f.type === 'table') { if (!cur || !Array.isArray(cur.rows)) D[f.id] = { rows: [f.cols.map(() => ''), f.cols.map(() => ''), f.cols.map(() => '')] }; } else if (!cur || cur.auto !== false) { const mk = f.type === 'text' && markAuto(f, c); D[f.id] = { text: mk || fieldAuto(f, c), auto: true, ...(mk ? { mark: true } : {}) }; }
   }
   return doc;
 }

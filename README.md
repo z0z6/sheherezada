@@ -31,7 +31,30 @@ Dodatkowo obszar może mieć podpunkt oceny gotowości do zatrudnienia (a–d). 
 
 ![Kafelki](docs/zrzuty/2-kafelki.jpg)
 
+## Trzy kroki: zaznacz, dodaj dane, przygotuj komplet
+
+1. **Moje dokumenty** – terapeuta, psycholog albo logopeda zaznacza dokumenty, które go obowiązują. Przy każdym wybiera:
+   - **gotowy szablon** – przyjmuje go (*Zobacz* pokazuje przykład),
+   - **Zmień** – własny tytuł, nazwy rozdziałów, ukrycie zbędnych, dodatkowe punkty na końcu; treść dalej wpisuje się sama,
+   - **Mam swój** – wgrywa własny dokument (Word, LibreOffice, RTF, PDF, skan, zdjęcie). **Dokument terapeuty ma pierwszeństwo**: od tej chwili używają go kafelki, biblioteka i komplet. *Wróć do szablonu* cofa wybór.
+2. **Dane uczestników** – karty wypełniają się z wrzuconych dokumentów.
+3. **Przygotuj komplet** – jedno kliknięcie tworzy wszystkie zaznaczone dokumenty dla całej grupy. Lista pokazuje, co jest gotowe, a czego brakuje; *Następny do uzupełnienia* prowadzi po brakach. **Zapisz wszystkie do Worda** (albo PDF) zapisuje je do jednego folderu, z podfolderem dla każdej osoby. Ponowne przygotowanie nie tworzy kopii i nie kasuje poprawek.
+
+| | |
+|---|---|
+| ![Moje dokumenty](docs/zrzuty/26-moje-dokumenty.jpg) | ![Komplet](docs/zrzuty/27-komplet.jpg) |
+
+### Jednolity wygląd
+
+Wszystkie dokumenty – także wgrane przez terapeutów – mają ten sam szkielet: nagłówek z nazwą warsztatu, pracownią i terapeutą (linia w kolorze pracowni), stopkę z numerem strony, wspólną czcionkę, marginesy, tytuły i tabele. Treść własnego dokumentu się nie zmienia. Wygląd wyłączysz dla całego warsztatu (*Ustawienia → Dokumenty*) albo dla jednego druku (*Popraw → Wygląd: jak w druku*). Druk z logo w nagłówku zachowuje swój nagłówek.
+
+*Mam swój → Tylko zamień na Word* zamienia skan, zdjęcie, PDF albo starszy plik na `.docx` bez robienia szablonu.
+
+Rubryki druku „Umiejętność – Ocena” wypełniają się z dziennika, gdy nazwa zgadza się z umiejętnością w profilu. To, czego nie ma w danych, przechodzi z poprzedniego dokumentu tej osoby z oznaczeniem „sprawdź”.
+
 ## Dokumenty z kafelków
+
+Pojedyncze dokumenty są na ekranie głównym pod *Wszystkie zadania*.
 
 **Plany pracy grupy**
 
@@ -234,6 +257,7 @@ Struktura:
 - `render.js` – DOCX i HTML/PDF; `documents.js` – odczyt orzeczeń, pseudonimizacja, dostosowania; `ai/` – tryby AI i strażnik,
 - `readers.js` – odczyt `.docx`, `.doc`, `.odt`, `.rtf`, `.txt`, `.html` do wspólnych bloków (akapity, tabele); `people.js` – dane uczestników z tekstu, łączenie plików jednej osoby,
 - `docx.js` + `xml.js` – edycja plików Worda bez utraty układu, podgląd HTML/PDF; `own.js` – własne szablony (wykrywanie pól, źródła danych, wypełnianie, strażnik); `ipc-own.js` – kanały `intake:*` i `own:*`,
+- `kit.js`, `ipc-kit.js`, `src/renderer/kit.js` – zestaw dokumentów roli, zmiany szablonów, komplet; `skeleton.js` – jednolity wygląd (dokumenty Sheherezady i własne `.docx`),
 - `src/renderer/layout.js` – układ skanów i PDF-ów (prostowanie, linie, tabele, kratki); `intake.js` – dodawanie z dokumentów; `own.js` – ekrany szablonów,
 - `src/renderer/shell.js` i `shell.css` – okładka, kafelki, wybór roli, pasek górny; `scene.js` – ilustracje SVG (okładka, godło),
 - `src/renderer/app.js` – obszar roboczy: plany, oceny, modyfikacja IPR, terminy, dziennik, uczestnicy, profile, Centrum AI, ustawienia,

@@ -141,7 +141,7 @@ async function init() {
 }
 
 async function reloadData() {
-  [state.workshops, state.participants, state.plans, state.assessments, state.own] = await Promise.all([api.getWorkshops(), api.listParticipants(), api.listPlans(), api.listAssessments(), api.ownList()]);
+  [state.workshops, state.participants, state.plans, state.assessments, state.own, state.kit] = await Promise.all([api.getWorkshops(), api.listParticipants(), api.listPlans(), api.listAssessments(), api.ownList(), api.kit.get()]);
 }
 
 async function loadSettings() {
@@ -157,7 +157,7 @@ async function flushAll() { await savePlanSoon.flush(); await saveAssessSoon.flu
 
 async function go(view) {
   await flushAll();
-  if (['plans', 'assessments', 'participants', 'marks', 'deadlines', 'templates', 'intake'].includes(view)) await reloadData();
+  if (['plans', 'assessments', 'participants', 'marks', 'deadlines', 'templates', 'intake', 'kit', 'prepare'].includes(view)) await reloadData();
   state.view = view;
   render();
   document.getElementById('content').scrollTop = 0;
@@ -172,6 +172,10 @@ function renderSidebar() {
     ['deadlines', 'clock', 'Terminy ocen', state.deadlines ? overdueCount() || null : null],
     ['marks', 'check', 'Dziennik ocen'],
     ['templates', 'books', 'Wzory warsztatu']
+  ];
+  const simple = [
+    ['kit', 'check', 'Moje dokumenty', state.kit ? kitItems().length || null : null],
+    ['prepare', 'wand', 'Przygotuj komplet']
   ];
   const data = [
     ['participants', 'people', 'Uczestnicy', state.participants.length || null],
@@ -189,13 +193,14 @@ function renderSidebar() {
     : ai.provider === 'local' ? (ai.local.model || 'Wybierz model').replace(/^SpeakLeash\//, '')
       : ai.provider === 'api' ? 'Rozliczany za zużycie'
         : acc && acc.loggedIn ? (acc.tier === 'paid' ? `Plan płatny${acc.planName && acc.planName !== 'darmowy' ? ' · ' + acc.planName : ''}` : 'Plan darmowy – tryb próbny') : 'Opcjonalnie – pomoc w redakcji';
-  const active = (v) => state.view === v || (v === 'plans' && state.view === 'plan') || (v === 'assessments' && (state.view === 'assess' || state.view === 'iprmod')) || (v === 'templates' && ['tpl', 'ownNew', 'ownEdit', 'ownDoc'].includes(state.view));
+  const active = (v) => state.view === v || (v === 'plans' && state.view === 'plan') || (v === 'assessments' && (state.view === 'assess' || state.view === 'iprmod')) || (v === 'templates' && ['tpl', 'ownDoc'].includes(state.view)) || (v === 'kit' && ['ownNew', 'ownEdit'].includes(state.view));
   const nav = ([v, ic, label, badge]) => h('div', { class: 'nav-item' + (active(v) ? ' active' : ''), onclick: () => go(v) }, h('span', { html: icon(ic, 17) }), label, badge ? h('span', { class: 'nav-count' + (v === 'deadlines' ? ' alert' : '') }, badge) : null);
   const r = roleDef();
   sb.replaceChildren(
     h('div', { class: 'brand', title: 'Zmień rolę', onclick: () => Shell.pickRole() },
       h('div', { class: 'brand-logo', style: r ? { background: r.color } : null, html: icon(r ? r.icon : 'sparkles', 20) }),
       h('div', null, h('div', { class: 'brand-name' }, r ? r.label : 'Wybierz rolę'), h('div', { class: 'brand-sub' }, r ? (r.kind === 'specialist' ? 'specjalista' : 'terapeuta zajęciowy') : 'psycholog, logopeda, pracownia'))),
+    h('div', { class: 'nav-section' }, 'Zestaw'), ...simple.map(nav),
     h('div', { class: 'nav-section' }, 'Praca'), ...items.map(nav),
     h('div', { class: 'nav-section' }, 'Dane'), ...data.map(nav),
     h('div', { class: 'nav-section' }, 'Aplikacja'),
@@ -210,9 +215,10 @@ function renderSidebar() {
 function render() {
   renderSidebar();
   const c = document.getElementById('content');
-  const views = { plans: viewPlans, plan: viewPlan, marks: viewMarks, assessments: viewAssessments, assess: viewAssess, iprmod: viewIprMod, tpl: viewTemplate, templates: viewTemplates, deadlines: viewDeadlines, ai: viewAiCenter, participants: viewParticipants, workshops: viewWorkshops, settings: viewSettings, docs: viewDocs, intake: viewIntake, ownNew: viewOwnNew, ownEdit: viewOwnEdit, ownDoc: viewOwnDoc };
+  const views = { plans: viewPlans, plan: viewPlan, marks: viewMarks, assessments: viewAssessments, assess: viewAssess, iprmod: viewIprMod, tpl: viewTemplate, templates: viewTemplates, deadlines: viewDeadlines, ai: viewAiCenter, participants: viewParticipants, workshops: viewWorkshops, settings: viewSettings, docs: viewDocs, intake: viewIntake, ownNew: viewOwnNew, ownEdit: viewOwnEdit, ownDoc: viewOwnDoc, kit: viewKit, prepare: viewPrepare };
   const el = views[state.view]();
   el.classList.add('fade-in');
+  const pb = prepBar(); if (pb) el.prepend(pb);
   c.replaceChildren(el);
   const title = VIEW_TITLES[state.view] || '';
   document.title = title + ' — Sheherezada';
@@ -223,8 +229,8 @@ function overdueCount() {
   const mine = roleId() ? new Set(groupOf(roleId()).map((p) => p.id)) : null;
   return (state.deadlines || []).filter((r) => (!mine || mine.has(r.participantId)) && r.items.some((x) => x.status === 'overdue')).length;
 }
-const VIEW_GROUP = { intake: 'Dane', ownNew: 'Wzory warsztatu', ownEdit: 'Wzory warsztatu', ownDoc: 'Wzory warsztatu', plans: 'Plany pracy', plan: 'Plany pracy', assessments: 'Oceny i IPR', assess: 'Oceny i IPR', iprmod: 'Oceny i IPR', deadlines: 'Oceny i IPR', templates: 'Wzory warsztatu', tpl: 'Wzory warsztatu', marks: 'Dane', participants: 'Dane', docs: 'Dane', workshops: 'Dane', ai: 'Aplikacja', settings: 'Aplikacja' };
-const VIEW_TITLES = { intake: 'Dodaj z dokumentów', ownNew: 'Nowy szablon', ownEdit: 'Szablon', ownDoc: 'Dokument z szablonu', templates: 'Biblioteka wzorów', tpl: 'Wzór dokumentu', plans: 'Plany pracy', plan: 'Plan pracy', marks: 'Dziennik ocen', assessments: 'Oceny i IPR', assess: 'Ocena', iprmod: 'Modyfikacja IPR', deadlines: 'Terminy ocen', ai: 'Centrum AI', participants: 'Uczestnicy', workshops: 'Profile i zajęcia', settings: 'Ustawienia', docs: 'Dokumenty i skany' };
+const VIEW_GROUP = { kit: 'Zestaw', prepare: 'Zestaw', intake: 'Dane', ownNew: 'Wzory warsztatu', ownEdit: 'Wzory warsztatu', ownDoc: 'Wzory warsztatu', plans: 'Plany pracy', plan: 'Plany pracy', assessments: 'Oceny i IPR', assess: 'Oceny i IPR', iprmod: 'Oceny i IPR', deadlines: 'Oceny i IPR', templates: 'Wzory warsztatu', tpl: 'Wzory warsztatu', marks: 'Dane', participants: 'Dane', docs: 'Dane', workshops: 'Dane', ai: 'Aplikacja', settings: 'Aplikacja' };
+const VIEW_TITLES = { kit: 'Moje dokumenty', prepare: 'Przygotuj komplet', intake: 'Dodaj z dokumentów', ownNew: 'Nowy szablon', ownEdit: 'Szablon', ownDoc: 'Dokument z szablonu', templates: 'Biblioteka wzorów', tpl: 'Wzór dokumentu', plans: 'Plany pracy', plan: 'Plan pracy', marks: 'Dziennik ocen', assessments: 'Oceny i IPR', assess: 'Ocena', iprmod: 'Modyfikacja IPR', deadlines: 'Terminy ocen', ai: 'Centrum AI', participants: 'Uczestnicy', workshops: 'Profile i zajęcia', settings: 'Ustawienia', docs: 'Dokumenty i skany' };
 
 function needAi() {
   if (aiReady()) return true;
@@ -297,6 +303,7 @@ function defaultPlanDate(type) {
 }
 
 function newPlanSheet(opts = {}) {
+  const mine = kitOwnFor('plan-' + (opts.type || 'month')); if (mine && !opts.builtin) return ownDocSheet(mine);
   const ws = myWorkshops();
   if (!ws.length) return sheet({ title: 'Brak profili', body: h('p', null, 'Najpierw dodaj profil (zakładka Profile i zajęcia).'), actions: [{ label: 'OK' }] });
   const start = [opts.workshopId, roleId(), state.planFilter].find((id) => id && ws.some((w) => w.id === id)) || ws[0].id;
@@ -673,6 +680,7 @@ const ASSESS_HELP = {
 };
 
 function newAssessSheet(opts = {}) {
+  const mine = opts.type && kitOwnFor(opts.type); if (mine && !opts.builtin) return ownDocSheet(mine); // dokument terapeuty ma pierwszeństwo
   if (!state.participants.length) return sheet({ title: 'Brak uczestników', body: h('p', null, 'Najpierw dodaj uczestników (zakładka Uczestnicy) i wystaw im oceny w dzienniku.'), actions: [{ label: 'Anuluj' }, { label: 'Przejdź do uczestników', kind: 'primary', onClick: () => go('participants') }] });
   const role = roleWs();
   const group = role ? groupOf(role.id) : [];
@@ -1056,7 +1064,8 @@ function viewTemplates() {
           h('tbody', null, docs.slice(0, 30).map((a) => h('tr', { class: 'clickable', onclick: () => openAssess(a.id) }, h('td', null, h('b', null, a.name)), h('td', null, h('span', { class: 'chip gold' }, assessKind(a))), h('td', { class: 'muted' }, fmtDate(a.date)))))))] : null));
 }
 
-function newTemplateSheet({ templateId }) {
+function newTemplateSheet({ templateId, builtin }) {
+  const mine = kitOwnFor('tpl:' + templateId); if (mine && !builtin) return ownDocSheet(mine);
   const d = tplDef(templateId);
   if (!d) return;
   const own = !d.roles || (roleId() && d.roles.includes(roleId()));
@@ -1602,6 +1611,8 @@ function settingsDocs() {
       row('Plany w orientacji poziomej', toggle(T.landscapePlans !== false, (v) => save({ landscapePlans: v }, true)))
     ]),
     group('Wygląd dokumentu', [
+      row('Jednolity wygląd wszystkich dokumentów', toggle(T.skeleton !== false, (v) => save({ skeleton: v }, true)), { hint: 'Wspólny nagłówek z nazwą pracowni i terapeuty, stopka z numerem strony, ta sama czcionka i tabele – także w dokumentach wgranych przez terapeutów.' }),
+      row('Kolor pracowni w nagłówku i tabelach', toggle(T.skeletonColor !== false, (v) => save({ skeletonColor: v }, true)), { hint: 'Wyłączony: szary, dobry do druku czarno-białego.' }),
       row('Czcionka', select(['Times New Roman', 'Cambria', 'Calibri', 'Arial'].map((f) => ({ value: f, label: f })), T.font, (v) => save({ font: v }))),
       row('Rozmiar tekstu', select([10, 11, 12, 13].map((n) => ({ value: String(n), label: n + ' pt' })), String(T.fontSize), (v) => save({ fontSize: Number(v) }))),
       row('Interlinia', select([{ value: '1', label: 'Pojedyncza' }, { value: '1.15', label: '1,15' }, { value: '1.5', label: '1,5' }], String(T.lineSpacing), (v) => save({ lineSpacing: Number(v) }))),
