@@ -1,6 +1,6 @@
 'use strict';
 /* global api, state, h, icon, toast, sheet, go, reloadData, flushAll, render, renderSidebar, errToast, Scene,
-   newPlanSheet, newAssessSheet, newTemplateSheet, openDocs, roleId, roleDef, wsById, saveSettings, plural */
+   newPlanSheet, newAssessSheet, newTemplateSheet, openIntake, openOwnNew, roleId, roleDef, wsById, saveSettings, plural */
 // Powłoka Sheherezady (na wzór Djina): okładka → ekran kafelków z wyborem roli → obszar roboczy
 // (z paskiem „Kafelki” u góry). Każdy kafelek otwiera od razu właściwe miejsce i okno tworzenia dokumentu.
 
@@ -46,6 +46,7 @@ const Shell = (() => {
         const defs = state.info.templates || [];
         return [
           ...ids.map((id) => defs.find((d) => d.id === id)).filter(Boolean).map((d) => ({ id: 'tpl-' + d.id, title: d.title, icon: d.icon, desc: d.desc, run: () => go('templates').then(() => newTemplateSheet({ templateId: d.id })) })),
+          { id: 'own', title: 'Moje szablony', icon: 'scan', desc: 'Wrzuć swój druk (Word, skan, zdjęcie) – powstanie szablon do wypełniania', run: () => ((state.own || []).length ? go('templates') : openOwnNew()) },
           { id: 'templates', title: 'Biblioteka wzorów', icon: 'books', desc: roleId() === 'psycholog' ? 'Także diagnoza, kwestionariusz, sprawozdanie i roczne plany pracowni' : 'Także diagnoza, sprawozdanie, zbiór rocznych planów i wzory psychologa', run: () => go('templates') }
         ];
       }
@@ -55,7 +56,7 @@ const Shell = (() => {
   const MORE = [
     { id: 'participants', acc: '#a3172f', icon: 'people', label: 'Uczestnicy', hint: 'karty, orzeczenia, cele IPR', run: () => go('participants') },
     { id: 'marks', acc: '#0e7a5a', icon: 'check', label: 'Dziennik ocen', hint: 'oceny umiejętności 0–4', run: () => go('marks') },
-    { id: 'docs', acc: '#1d5fa8', icon: 'scan', label: 'Dokumenty i skany', hint: 'orzeczenia, OCR na komputerze', run: () => openDocs('') },
+    { id: 'intake', acc: '#1d5fa8', icon: 'upload', label: 'Dodaj z dokumentów', hint: 'Word, PDF, skany → karty', run: () => openIntake() },
     { id: 'profile', acc: '#b0761a', icon: 'books', label: 'Profil i bank zajęć', hint: () => (roleDef() ? roleDef().label : 'obszary, zajęcia'), run: () => { state.wsId = roleId() || state.wsId; go('workshops'); } },
     { id: 'ai', acc: '#c2410c', icon: 'sparkles', label: 'Centrum AI', hint: () => aiShort(), run: () => go('ai') },
     { id: 'settings', acc: '#6a5050', icon: 'gear', label: 'Ustawienia', hint: 'warsztat, dokumenty, rada', run: () => go('settings') }
@@ -159,7 +160,7 @@ const Shell = (() => {
     const r = roleDef();
     const hints = state.settings.shell.hints !== false;
     const hint = !state.participants.length
-      ? 'Pierwszy raz? Wybierz swoją rolę, dodaj uczestników (kafelek „Uczestnicy” – także z pliku Excel) i zacznij od planu miesięcznego.'
+      ? 'Pierwszy raz? Wybierz swoją rolę, dodaj uczestników („Dodaj z dokumentów” – wrzucasz ich orzeczenia, IPR i oceny) i zacznij od planu miesięcznego.'
       : !r ? 'Wybierz swoją rolę powyżej – plany, oceny i dziennik otworzą się od razu dla Twojego profilu.'
         : 'Oceny powstają z dziennika ocen. Nie prowadzisz go na bieżąco? W ocenie kliknij „Oceń teraz” i zaznacz obecne poziomy umiejętności.';
     el.replaceChildren(h('div', { class: 'home-wrap' },
@@ -220,6 +221,7 @@ const Shell = (() => {
     try { await flushAll(); } catch (e) { errToast(e); }
     await saveSettings(patch, true);
     try { await reloadData(); } catch (e) { errToast(e); }
+    if (['ownDoc', 'ownEdit', 'ownNew'].includes(state.view)) state.view = 'templates';
     if (state.view === 'plan' || state.view === 'assess' || state.view === 'iprmod' || state.view === 'tpl') state.view = { plan: 'plans', tpl: 'templates' }[state.view] || 'assessments';
     state.marks.workshopId = id || state.marks.workshopId;
     state.planFilter = ''; state.wsId = id || state.wsId;

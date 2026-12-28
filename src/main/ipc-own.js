@@ -1,0 +1,180 @@
+'use strict';
+// IPC: szybkie wprowadzanie uczestników z dokumentów (intake:*) i własne szablony warsztatu (own:*).
+// Pliki czytane są w procesie głównym, skany – w oknie (OCR); do okna wracają tylko rozpoznane bloki tekstu.
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const READ = require('./readers');
+const PEOPLE = require('./people');
+const DOCX = require('./docx');
+const OWN = require('./own');
+const DOC = require('./documents');
+const X = require('./text');
+const { parsePeopleFile } = require('./import');
+
+const MAX_FILE = 80 * 1024 * 1024;
+const toBuffer = (d) => { const b = Buffer.isBuffer(d) ? d : ArrayBuffer.isView(d) ? Buffer.from(d.buffer, d.byteOffset, d.byteLength) : Buffer.from(d || []); if (b.length > MAX_FILE) throw new Error('Plik jest za duży (limit 80 MB).'); return b; };
+const okBlocks = (list) => (Array.isArray(list) ? list : []).filter((b) => b && ((b.k === 'p' && typeof b.text === 'string') || (b.k === 't' && Array.isArray(b.rows)) || b.k === 'break'));
+
+module.exports = function register({ handle, store, uid, dataDir, visibleTo, groupOf, exportFile, htmlToPdf, attachDocument }) {
+  const dir = path.join(dataDir, 'szablony');
+  const fileOf = (tpl) => path.join(dir, path.basename(String(tpl.file || '')));
+  const drafts = new Map(); // szkice szablonów – plik źródłowy tylko w pamięci, do zapisania szablonu
+  const keepDraft = (d) => { if (drafts.size > 4) drafts.delete(drafts.keys().next().value); const token = crypto.randomBytes(12).toString('hex'); drafts.set(token, d); return token; };
+  const draft = (token) => { const d = drafts.get(token); if (!d) throw new Error('Szkic szablonu wygasł – wczytaj dokument jeszcze raz.'); return d; };
+
+  // ───────────── wprowadzanie uczestników z dokumentów ─────────────
+  // { name, data } – plik z tekstem; { name, blocks, confidence } – strony odczytane przez OCR w oknie
+  handle('intake:file', async ({ name, data, blocks, confidence }) => {
+    const known = store.list('participants');
+    if (!blocks && READ.isSheet(name)) {
+      const people = await parsePeopleFile(toBuffer(data));
+      const f = (value, ok, q) => ({ value, conf: ok ? 0.95 : 0, quote: q, note: '' });
+      return { name, kind: 'lista', type: 'inny', list: true, text: '', people: people.map((p) => { const d = p.disability || {}; const q = `wiersz listy: ${p.lastName} ${p.firstName}`; return { gender: p.gender, pesel: p.pesel, address: p.address, disability: { ...DOC.emptyDisability(), ...d }, fields: { name: f({ firstName: p.firstName, lastName: p.lastName }, true, q), birthDate: f(p.birthDate, p.birthDate, q), degree: f(d.degree || '', d.degree, q), kind: f({ codes: d.codes || [], desc: d.notes || '' }, (d.codes || []).length, q) } }; }) };
+    }
+    let list = okBlocks(blocks), kind = 'skan', images = [];
+    if (data) { const r = await READ.readDocument(name, toBuffer(data)); kind = r.kind; images = r.images; list = [...r.blocks, ...list]; }
+    const text = READ.textOf(list);
+    const r = PEOPLE.extractPeople({ rows: READ.rowsOf(list), text, fileName: name, known, confidence: confidence == null ? 1 : confidence < 55 ? 0.6 : confidence < 75 ? 0.85 : 1 });
+    const p = r.people[0];
+    // skan wklejony do Worda: za mało tekstu albo brak danych – okno odczyta obrazy
+    const needImages = !blocks && images.length && (text.trim().length < 300 || !p || !p.fields.name.value.lastName);
+    return { name, kind, type: r.type, list: r.people.length > 1, text, people: r.people, images: needImages ? images : [] };
+  });
+  handle('intake:group', (items) => PEOPLE.groupPeople(items || [], store.list('participants')));
+  // rows: [{ existingId, overwrite, firstName, lastName, gender, birthDate, pesel, address, degree, codes, desc, workshopId, disability, files }]
+  // docs: { [nr pliku]: { type, name, text, scans } } – dołączane do kart osób, których dotyczą
+  handle('intake:save', ({ rows, docs }) => {
+    if (!Array.isArray(rows) || !rows.length) throw new Error('Zaznacz co najmniej jedną osobę.');
+    for (const r of rows) if (!String(r.firstName || '').trim() || !String(r.lastName || '').trim()) throw new Error('Uzupełnij imię i nazwisko w zaznaczonych wierszach.');
+    let added = 0, updated = 0; const ids = [];
+    for (const r of rows) {
+      const list = (r.files || []).map((i) => (docs || {})[i]).filter(Boolean);
+      const personal = { firstName: r.firstName, lastName: r.lastName, gender: r.gender, birthDate: r.birthDate, pesel: r.pesel, address: r.address, workshopId: r.workshopId };
+      const disability = { ...DOC.emptyDisability(), ...(r.disability || {}), degree: r.degree || '', codes: r.codes || [], notes: r.desc || '' };
+      let pid = r.existingId || null;
+      if (pid) updated++; else added++;
+      if (!list.length) list.push(null);
+      for (const d of list) { const res = attachDocument({ participantId: pid, personal, disability, doc: d ? { type: DOC.DOC_TYPES[d.type] ? d.type : 'inny', name: d.name, date: d.date || '', text: d.text || '', anonText: null } : null, scans: d ? d.scans : [], overwrite: !!r.overwrite }); pid = res.participant.id; }
+      ids.push(pid);
+    }
+    return { added, updated, ids };
+  });
+
+  // ───────────── własne szablony ─────────────
+  const list = () => store.list('templates').filter((t) => !t.archived && visibleTo(t.role)).map((t) => ({ ...t, docs: store.list('assessments').filter((a) => a.type === 'own' && a.templateId === t.id).length }));
+  const tplOf = (id) => { const t = store.get('templates', id); if (!t) throw new Error('Nie znaleziono szablonu – mógł zostać usunięty.'); return t; };
+  const loadTpl = async (t) => { let buf; try { buf = fs.readFileSync(fileOf(t)); } catch (_) { throw new Error(`Brakuje pliku szablonu „${t.name}” w folderze danych (szablony).`); } return DOCX.load(buf); };
+  const view = (r) => ({ parts: r.parts, fields: r.fields, tables: r.tables });
+
+  handle('own:list', list);
+  handle('own:get', tplOf);
+
+  // Nowy szkic z dokumentu; others – inne egzemplarze tego samego druku (porównanie wskazuje, co się zmienia)
+  handle('own:analyze', async ({ name, data, blocks, landscape, others }) => {
+    const src = data ? await READ.readDocument(name, toBuffer(data)) : { kind: 'skan', blocks: okBlocks(blocks) };
+    if (!src.blocks.some((b) => b.k === 't' || (b.text || '').trim())) throw new Error('W dokumencie nie ma tekstu. Jeśli to skan wklejony do Worda, zapisz go jako zdjęcie lub PDF i wczytaj ponownie.');
+    const buffer = src.kind === 'docx' ? toBuffer(data) : await DOCX.build(src.blocks, { landscape: !!landscape });
+    const pkg = await DOCX.load(buffer, { cleanUp: true });
+    const structure = await DOCX.structure(pkg);
+    const text = READ.textOf(src.blocks);
+    const found = PEOPLE.extractPeople({ rows: READ.rowsOf(src.blocks), text, fileName: name, known: store.list('participants') });
+    let person = null;
+    if (found.people.length === 1) {
+      const p = found.people[0], f = p.fields;
+      person = { ...(f.name.conf >= 0.4 ? f.name.value : {}), birthDate: f.birthDate.value, pesel: p.pesel, address: p.address, degree: f.degree.value, codes: f.kind.value.codes, disNumber: p.disability.number };
+    }
+    const samples = [];
+    for (const o of others || []) { const r = o.data ? await READ.readDocument(o.name, toBuffer(o.data)) : { blocks: okBlocks(o.blocks) }; const texts = []; const walk = (bs) => bs.forEach((b) => { if (b.k === 'p') { if (b.text.trim()) texts.push(b.text); } else if (b.k === 't') b.rows.forEach((row) => row.forEach((c) => (c.blocks ? walk(c.blocks) : texts.push(c.text || '')))); }); walk(r.blocks); samples.push(texts); }
+    const r = OWN.detect(structure, { person, others: samples });
+    const pictures = (await DOCX.images(pkg, 1)).length;
+    const token = keepDraft({ buffer: await DOCX.save(pkg, { template: true }), person, templateId: '' });
+    const scope = r.fields.some((f) => /^(person|marks)\./.test(f.source)) || person ? 'participant' : 'group';
+    return { token, name: OWN.cleanLabel(titleOf(structure) || name.replace(/\.[^.]+$/, '')), kind: src.kind, scope, pictures, people: found.people.length, compared: samples.length, ...view(r) };
+  });
+  const titleOf = (structure) => { const body = structure.find((p) => p.part === 'body'); const ps = OWN.paragraphs([body]).filter((p) => p.text.trim()).slice(0, 8); const c = ps.find((p) => p.align === 'center' && p.text.length < 120 && (p.bold || p.text === p.text.toUpperCase())) || ps.find((p) => p.bold && p.text.length < 120); const t = c ? c.text.replace(/\s+/g, ' ').trim() : ''; return t && t === t.toUpperCase() ? t.charAt(0) + t.slice(1).toLowerCase() : t; };
+
+  handle('own:open', async (id) => {
+    const t = tplOf(id);
+    const pkg = await loadTpl(t);
+    const token = keepDraft({ buffer: fs.readFileSync(fileOf(t)), person: null, templateId: id });
+    return { token, id, name: t.name, desc: t.desc, role: t.role, scope: t.scope, kind: 'docx', pictures: 0, people: 0, compared: 0, ...view(OWN.parseTemplate(await DOCX.structure(pkg), t)) };
+  });
+
+  const compose = async ({ token, edits, fields, tables }) => {
+    const d = draft(token);
+    const fs2 = OWN.cleanFields(fields);
+    const pkg = await DOCX.load(d.buffer);
+    // przy ponownej edycji tabele powtarzalne są już sprowadzone do jednego wiersza ze znacznikami
+    const isNew = (t) => pkg.tables[t.t] && !DOCX.rowsOf(pkg.tables[t.t]).some((tr) => new RegExp(`\\{\\{${t.field}\\.\\d+\\}\\}`).test(DOCX.cellsOf(tr).map((c) => require('./xml').all(c, 'w:p').map(DOCX.paraText).join('')).join('')));
+    const reps = (tables || []).filter((t) => fs2.some((f) => f.id === t.field && f.type === 'table'));
+    // wiersz ze znacznikami {{f1.0}} w zapisanym szablonie zostaje nietknięty
+    const own = Object.fromEntries(Object.entries(edits || {}).filter(([i]) => !(pkg.paras[Number(i)] && /\{\{f\d+\.\d+\}\}/.test(DOCX.paraText(pkg.paras[Number(i)])))));
+    OWN.apply(pkg, own, fs2, reps.filter(isNew));
+    // pola, które nie występują w dokumencie, odpadają
+    const text = pkg.paras.map(DOCX.paraText).join('\n');
+    const usedIds = new Set([...text.matchAll(/\{\{(f\d+)(?:\.\d+)?\}\}/g)].map((m) => m[1]));
+    const kept = fs2.filter((f) => usedIds.has(f.id));
+    const at = []; pkg.tables.forEach((tbl, i) => { const m = /\{\{(f\d+)\.\d+\}\}/.exec(DOCX.rowsOf(tbl).map((tr) => DOCX.cellsOf(tr).map((c) => require('./xml').all(c, 'w:p').map(DOCX.paraText).join('')).join('')).join('')); if (m) at.push({ t: i, field: m[1], header: 1 }); });
+    const pos = (f) => text.indexOf(`{{${f.id}`);
+    return { d, pkg, fields: kept.sort((a, b) => pos(a) - pos(b)), tables: at };
+  };
+  handle('own:preview', async (payload) => {
+    const { pkg, fields } = await compose(payload);
+    OWN.fill(pkg, { fields }, Object.fromEntries(fields.map((f) => [f.id, f.type === 'table' ? { rows: [f.cols.map((c) => `[${c.label}]`), f.cols.map((c) => `[${c.label}]`)] } : f.type === 'check' ? { on: false } : { text: f.blank ? '' : `[${f.label}]` }])));
+    return htmlPreview(pkg);
+  });
+  // force = użytkownik potwierdził, że wskazane fragmenty mają zostać w szablonie
+  handle('own:save', async (payload) => {
+    const name = String(payload.name || '').trim();
+    if (!name) throw new Error('Nadaj szablonowi nazwę.');
+    const { d, pkg, fields, tables } = await compose(payload);
+    const leaks = OWN.leaks(pkg, d.person, store.list('participants'));
+    if (leaks.length && !payload.force) return { leaks };
+    if (!fields.length) throw new Error('Szablon nie ma żadnego pola do wypełnienia. Kliknij w dokumencie tekst, który się zmienia.');
+    const cur = d.templateId ? store.get('templates', d.templateId) : null;
+    const id = cur ? cur.id : 's-' + uid();
+    const file = `${id}-${Date.now().toString(36)}.docx`;
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, file), await DOCX.save(pkg, { template: true }), { mode: 0o600 });
+    const old = cur && cur.file;
+    const t = store.put('templates', { ...(cur || {}), id, name, desc: String(payload.desc || '').trim(), role: payload.role || '', scope: payload.scope === 'group' ? 'group' : 'participant', fields, tables, file });
+    if (old && old !== file) { try { fs.unlinkSync(path.join(dir, path.basename(old))); } catch (_) { /* brak */ } }
+    drafts.delete(payload.token);
+    return { template: t };
+  });
+  handle('own:remove', (id) => {
+    const t = tplOf(id);
+    // dokumenty utworzone z szablonu nadal go potrzebują – wtedy szablon tylko znika z listy
+    if (store.list('assessments').some((a) => a.type === 'own' && a.templateId === id)) { t.archived = true; store.put('templates', t); return true; }
+    try { fs.unlinkSync(fileOf(t)); } catch (_) { /* brak */ }
+    store.remove('templates', id);
+    return true;
+  });
+  handle('own:export', async (id) => { const t = tplOf(id); const pkg = await loadTpl(t); return exportFile(`Szablon – ${X.safeFile(t.name)}`, 'docx', () => DOCX.save(OWN.readable(pkg, t))); });
+  handle('own:cancel', (token) => drafts.delete(token));
+
+  // ───────────── dokumenty z własnych szablonów ─────────────
+  const ctxOf = (a) => ({ person: a.participantId ? store.get('participants', a.participantId) : null, group: (a.groupIds || []).map((id) => store.get('participants', id)).filter(Boolean), settings: store.settings, workshops: store.workshops, marks: store.data.marks });
+  async function htmlPreview(pkg) { const r = await DOCX.toHtml(pkg); return { html: r.body, format: { landscape: r.landscape, size: 11, marginCm: Math.min(2.5, parseFloat(r.page.margin) || 2) }, fontCss: r.fontCss }; }
+  const filled = async (a) => { const t = tplOf(a.templateId); return OWN.fill(await loadTpl(t), t, a.data); };
+  const docTitle = (a) => { const t = store.get('templates', a.templateId); const p = a.participantId && store.get('participants', a.participantId); return [t ? t.name : 'Dokument', p ? X.fullName(p) : 'grupa', X.fmtDate(a.date, false)].filter(Boolean).join(' – '); };
+
+  return {
+    create({ templateId, participantId, date, from, to, role }) {
+      const t = tplOf(templateId);
+      if (t.scope === 'participant' && !store.get('participants', participantId)) throw new Error('Wybierz uczestnika.');
+      const day = date || X.today(); const r = role || store.settings.role || '';
+      const a = { id: uid(), type: 'own', templateId, participantId: t.scope === 'participant' ? participantId : null, groupIds: t.scope === 'group' ? groupOf(r).map((p) => p.id) : [], role: r, date: day, from: from || day, to: to || day, data: {}, notes: '' };
+      return OWN.refresh(a, t, ctxOf(a));
+    },
+    refresh: (a) => OWN.refresh(a, tplOf(a.templateId), ctxOf(a)),
+    template: (a) => store.get('templates', a.templateId),
+    title: docTitle,
+    preview: async (a) => htmlPreview(await filled(a)),
+    export: async (a, format) => { const title = docTitle(a); return exportFile(X.safeFile(title), format, async () => { const pkg = await filled(a); return format === 'pdf' ? htmlToPdf(DOCX.htmlPage(await DOCX.toHtml(pkg), title)) : DOCX.save(pkg); }); },
+    // pliki szablonów w zaszyfrowanym pliku z danymi (.shz)
+    readFiles() { const out = {}; for (const t of store.list('templates')) { try { out[path.basename(t.file)] = fs.readFileSync(fileOf(t)).toString('base64'); } catch (_) { /* brak pliku */ } } return out; },
+    writeFiles(files) { let n = 0; for (const [f, b64] of Object.entries(files || {})) { if (path.basename(f) !== f || !/^[\w-]+\.docx$/.test(f)) continue; fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, f), Buffer.from(String(b64), 'base64'), { mode: 0o600 }); n++; } return n; }
+  };
+};

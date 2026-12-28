@@ -131,6 +131,34 @@ Teksty automatyczne odświeża przycisk **Z ocen**; tekst poprawiony ręcznie zo
 |---|---|
 | ![Zaszyfrowany plik z danymi](docs/zrzuty/17-szyfrowanie.jpg) | ![Ustawienia – tryb ciemny i kolor przewodni](docs/zrzuty/18-ustawienia-ciemny.jpg) |
 
+## Dodawanie uczestników z dokumentów
+
+Kafelek **Dodaj z dokumentów** (albo *Uczestnicy → Z dokumentów*): wrzucasz naraz wiele dotychczasowych plików albo cały folder, a Sheherezada odczytuje **imię i nazwisko, datę urodzenia oraz rodzaj i stopień niepełnosprawności**.
+
+- **Rodzaje plików:** Word (`.docx`, `.docm` i stary `.doc`), LibreOffice (`.odt`), `.rtf`, `.txt`, `.html`, PDF, skany i zdjęcia (JPG, PNG, WEBP), wykazy w tabeli Worda, Excelu i CSV. Skan wklejony do pliku Word też jest odczytywany.
+- **Zdjęcia i skany** przechodzą OCR na komputerze: prostowanie krzywych stron i perspektywy, wyrównanie cieni, strony zeskanowane bokiem, tabele i kratki ☒/☐.
+- Pliki **tej samej osoby łączą się** w jeden wiersz. Gdy dokumenty się różnią (np. inny stopień), wiersz jest oznaczony, a pierwszeństwo ma orzeczenie.
+- **Tabela do sprawdzenia:** dane niepewne i brakujące są podświetlone, a po najechaniu widać fragment dokumentu, z którego pochodzą. Stopień i symbol ustalony tylko z opisu (np. „epilepsja”, „II grupa inwalidzka”) jest propozycją do potwierdzenia.
+- Zapis tworzy karty z orzeczeniem i dostosowaniami albo uzupełnia puste pola osób z kartoteki; dokumenty dołączają się do kart (wykazy z danymi wielu osób – nie).
+
+Wszystko dzieje się na komputerze, bez AI i bez internetu.
+
+![Dodaj z dokumentów](docs/zrzuty/23-dodaj-z-dokumentow.jpg)
+
+## Moje szablony – z dotychczasowych druków
+
+*Wzory warsztatu → Nowy szablon z dokumentu*: wrzucasz druk, którego używa warsztat – plik Word, LibreOffice, PDF, **skan albo zdjęcie** – także wypełniony. Sheherezada zamienia go na szablon:
+
+1. **Rozpoznaje pola:** dane uczestnika, daty i okres, kropki do wypełnienia, kratki, opisy pod nagłówkami, tabele (o stałych wierszach albo z dowolną liczbą wierszy). Dołożenie drugiego egzemplarza tego samego druku pokazuje dokładnie, co się zmienia.
+2. **Poprawiasz na podglądzie:** klikasz pole albo zaznaczasz tekst, który ma być polem. Pola zielone wypełnią się same – z karty uczestnika, Ustawień i dziennika ocen (opis funkcjonowania, wnioski).
+3. **Używasz:** *Utwórz* → jedna albo kilka osób naraz → Word lub PDF.
+
+Z pliku `.docx` zostaje oryginalny układ: czcionki, tabele, logo, nagłówki i stopki. Z innych plików i ze skanu odtwarzane są tekst, tabele i miejsca do wpisania. Danych osoby z wrzuconego dokumentu szablon nie przechowuje; przed zapisem strażnik wskazuje miejsca, w których jeszcze zostały (razem z komentarzami i śledzonymi zmianami, które są usuwane). Szablon można też zapisać jako plik Word z polami `{{Imię i nazwisko}}`, przerobić i wczytać ponownie.
+
+| | |
+|---|---|
+| ![Szablon z dokumentu](docs/zrzuty/24-wlasny-szablon.jpg) | ![Dokument z szablonu](docs/zrzuty/25-dokument-z-szablonu.jpg) |
+
 ## Dziennik ocen
 
 Oceny powstają z **ocen cząstkowych** w skali 0–4:
@@ -147,7 +175,7 @@ Oceny wystawia się w siatce *umiejętność × uczestnik* za dany dzień. Kto n
 
 Na dole ekranu kafelków są:
 
-- **Uczestnicy** – karta z orzeczeniem, dostosowaniami, celami IPR (z obszarem i działem) i wsparciem psychologa i logopedy. Import z Excela, CSV, XML albo wklejonej tabeli.
+- **Uczestnicy** – karta z orzeczeniem, dostosowaniami, celami IPR (z obszarem i działem) i wsparciem psychologa i logopedy. Import z dokumentów, Excela, CSV, XML albo wklejonej tabeli (także kolumny ze stopniem i symbolem).
 - **Dokumenty i skany** – OCR orzeczeń i poprzednich ocen działa na komputerze (Tesseract, pdf.js).
 - **Profil i bank zajęć** – obszary, umiejętności, działy IPR, zajęcia z miesiącami, rozkład dnia specjalisty. Są też szablony pracowni z WTZ Helpera: plastyczna, stolarska, komputerowa, krawiecka, ceramiczna.
 - **Centrum AI** i **Ustawienia** – nagłówek warsztatu, skład rady, tytuły dokumentów, skala i zdania opisów, stanowiska rady, rozkład dnia, tematy miesięcy.
@@ -168,7 +196,7 @@ Działają też plany dzienne i tygodniowe oraz ocena miesięczna.
 ## Dane
 
 - Wszystko jest w jednym pliku `sheherezada-dane.json` w folderze danych (*Ustawienia → Ogólne*).
-- **Zaszyfrowany plik z danymi** (*Ustawienia → Ogólne → Dane*) – wszystkie wprowadzone i przetworzone dane (uczestnicy, oceny cząstkowe, plany, oceny, modyfikacje IPR, dokumenty ze wzorów, profile, ustawienia dokumentów i skany) w jednym pliku `.shz`, do przeniesienia na inny komputer:
+- **Zaszyfrowany plik z danymi** (*Ustawienia → Ogólne → Dane*) – wszystkie wprowadzone i przetworzone dane (uczestnicy, oceny cząstkowe, plany, oceny, modyfikacje IPR, dokumenty ze wzorów, własne szablony, profile, ustawienia dokumentów i skany) w jednym pliku `.shz`, do przeniesienia na inny komputer:
   - klucz z hasła wyprowadza **Argon2id** (RFC 9106: 128 MiB pamięci, 3 przebiegi, 4 tory, losowa sól 32 B), dane szyfruje **AES-256-GCM** z losowym nonce i kontrolą integralności – każda zmiana pliku albo złe hasło kończy się odmową,
   - w jawnej części pliku są tylko parametry szyfrowania (bez nazw, dat i liczby rekordów); zawartość jest skompresowana przed szyfrowaniem,
   - hasło musi mieć co najmniej 14 znaków i przejść ocenę siły; najprościej użyć **„Wygeneruj silne hasło”** (120 bitów). Hasło nie jest nigdzie zapisywane – bez niego danych nie da się odzyskać. Przekaż je inną drogą niż plik,
@@ -202,8 +230,11 @@ Struktura:
 - `planner.js` – plany dzienne, tygodniowe, miesięczne (szczegółowe) i roczne, sezonowość, dokumenty planów,
 - `assessment.js` – oceny miesięczne, półroczne, roczne i kompleksowe (układy według Standardów WTZ),
 - `ipr.js` – modyfikacja IPR (propozycje, dokument, przeniesienie do karty); `deadlines.js` – terminy ocen,
-- `store.js` – dane, migracja z WTZ Helpera i rozkładu dnia (wersja danych 3), `snapshot()`/`importData()` do przenoszenia danych; `vault.js` – zaszyfrowany plik `.shz` (Argon2id z `hash-wasm` + AES-256-GCM); `compat.js` – zgodność z Electronem 22,
+- `store.js` – dane, migracja z WTZ Helpera i rozkładu dnia (wersja danych 4), `snapshot()`/`importData()` do przenoszenia danych; `vault.js` – zaszyfrowany plik `.shz` (Argon2id z `hash-wasm` + AES-256-GCM); `compat.js` – zgodność z Electronem 22,
 - `render.js` – DOCX i HTML/PDF; `documents.js` – odczyt orzeczeń, pseudonimizacja, dostosowania; `ai/` – tryby AI i strażnik,
+- `readers.js` – odczyt `.docx`, `.doc`, `.odt`, `.rtf`, `.txt`, `.html` do wspólnych bloków (akapity, tabele); `people.js` – dane uczestników z tekstu, łączenie plików jednej osoby,
+- `docx.js` + `xml.js` – edycja plików Worda bez utraty układu, podgląd HTML/PDF; `own.js` – własne szablony (wykrywanie pól, źródła danych, wypełnianie, strażnik); `ipc-own.js` – kanały `intake:*` i `own:*`,
+- `src/renderer/layout.js` – układ skanów i PDF-ów (prostowanie, linie, tabele, kratki); `intake.js` – dodawanie z dokumentów; `own.js` – ekrany szablonów,
 - `src/renderer/shell.js` i `shell.css` – okładka, kafelki, wybór roli, pasek górny; `scene.js` – ilustracje SVG (okładka, godło),
 - `src/renderer/app.js` – obszar roboczy: plany, oceny, modyfikacja IPR, terminy, dziennik, uczestnicy, profile, Centrum AI, ustawienia,
 - `test/run-tests.js`, `test/e2e.js`, `test/seed.js` (dane pokazowe).

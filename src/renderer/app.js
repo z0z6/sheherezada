@@ -1,5 +1,5 @@
 'use strict';
-/* global UI, icon, api, h, iconEl, toast, sheet, toggle, segmented, select, spinner, group, row, busy, settingsAi, refreshAccounts, refreshLocal, bindAiEvents, ACCOUNTS, viewDocs, openDocs, participantDisabilitySection, participantDocsSection, describeDis */
+/* global viewIntake, openIntake, viewOwnNew, viewOwnEdit, viewOwnDoc, ownSection, UI, icon, api, h, iconEl, toast, sheet, toggle, segmented, select, spinner, group, row, busy, settingsAi, refreshAccounts, refreshLocal, bindAiEvents, ACCOUNTS, viewDocs, openDocs, participantDisabilitySection, participantDocsSection, describeDis */
 
 const state = {
   info: null, settings: null, hasApiKey: false, claudePath: null,
@@ -12,7 +12,8 @@ const state = {
   wsId: null, openDays: {}, doc: null,
   settingsTab: 'general',
   accounts: {}, acc: {}, local: { status: null, pulling: null, installing: false, log: '' }, aiView: null, aiAdvanced: false,
-  deadlines: null, openMonths: {}
+  deadlines: null, openMonths: {},
+  intake: null, own: [], ownNew: null, ownEdit: null, ownTpl: null
 };
 
 // ───────────────────────── narzędzia ─────────────────────────
@@ -32,10 +33,10 @@ const fullName = (p) => [p && p.firstName, p && p.lastName].filter(Boolean).join
 const shortName = (p) => [p && p.firstName, p && p.lastName ? p.lastName.charAt(0) + '.' : ''].filter(Boolean).join(' ');
 function errToast(e) { toast(e.message || String(e), 'error', 7000); }
 const PLAN_KIND = { day: 'Dzienny', week: 'Tygodniowy', month: 'Miesięczny', year: 'Roczny' };
-const ASSESS_KIND = { month: 'Miesięczna', half: 'Półroczna', year: 'Roczna', complex: 'Kompleksowa', iprmod: 'Modyfikacja IPR', tpl: 'Wzór' };
-const KIND_CHIP = { day: 'teal', week: 'blue', month: 'purple', year: 'blue', half: 'teal', complex: 'orange', iprmod: 'pink', tpl: 'gold' };
+const ASSESS_KIND = { month: 'Miesięczna', half: 'Półroczna', year: 'Roczna', complex: 'Kompleksowa', iprmod: 'Modyfikacja IPR', tpl: 'Wzór', own: 'Własny szablon' };
+const KIND_CHIP = { day: 'teal', week: 'blue', month: 'purple', year: 'blue', half: 'teal', complex: 'orange', iprmod: 'pink', tpl: 'gold', own: 'gold' };
 const tplDef = (id) => (state.info.templates || []).find((t) => t.id === id) || null;
-const assessKind = (a) => (a.type === 'tpl' ? (tplDef(a.templateId) || {}).title || 'Wzór' : ASSESS_KIND[a.type]);
+const assessKind = (a) => (a.type === 'tpl' ? (tplDef(a.templateId) || {}).title || 'Wzór' : a.type === 'own' ? a.ownName || 'Własny szablon' : ASSESS_KIND[a.type]);
 const PLAN_CHIP = { day: 'teal', week: 'blue', month: 'purple', year: 'orange' };
 
 const aiOn = () => state.settings.ai.provider !== 'none';
@@ -140,7 +141,7 @@ async function init() {
 }
 
 async function reloadData() {
-  [state.workshops, state.participants, state.plans, state.assessments] = await Promise.all([api.getWorkshops(), api.listParticipants(), api.listPlans(), api.listAssessments()]);
+  [state.workshops, state.participants, state.plans, state.assessments, state.own] = await Promise.all([api.getWorkshops(), api.listParticipants(), api.listPlans(), api.listAssessments(), api.ownList()]);
 }
 
 async function loadSettings() {
@@ -156,7 +157,7 @@ async function flushAll() { await savePlanSoon.flush(); await saveAssessSoon.flu
 
 async function go(view) {
   await flushAll();
-  if (['plans', 'assessments', 'participants', 'marks', 'deadlines', 'templates'].includes(view)) await reloadData();
+  if (['plans', 'assessments', 'participants', 'marks', 'deadlines', 'templates', 'intake'].includes(view)) await reloadData();
   state.view = view;
   render();
   document.getElementById('content').scrollTop = 0;
@@ -174,6 +175,7 @@ function renderSidebar() {
   ];
   const data = [
     ['participants', 'people', 'Uczestnicy', state.participants.length || null],
+    ['intake', 'upload', 'Dodaj z dokumentów'],
     ['docs', 'scan', 'Dokumenty i skany'],
     ['workshops', 'home', 'Profile i zajęcia', myProfiles().filter((w) => !w.general).length || null]
   ];
@@ -187,7 +189,7 @@ function renderSidebar() {
     : ai.provider === 'local' ? (ai.local.model || 'Wybierz model').replace(/^SpeakLeash\//, '')
       : ai.provider === 'api' ? 'Rozliczany za zużycie'
         : acc && acc.loggedIn ? (acc.tier === 'paid' ? `Plan płatny${acc.planName && acc.planName !== 'darmowy' ? ' · ' + acc.planName : ''}` : 'Plan darmowy – tryb próbny') : 'Opcjonalnie – pomoc w redakcji';
-  const active = (v) => state.view === v || (v === 'plans' && state.view === 'plan') || (v === 'assessments' && (state.view === 'assess' || state.view === 'iprmod')) || (v === 'templates' && state.view === 'tpl');
+  const active = (v) => state.view === v || (v === 'plans' && state.view === 'plan') || (v === 'assessments' && (state.view === 'assess' || state.view === 'iprmod')) || (v === 'templates' && ['tpl', 'ownNew', 'ownEdit', 'ownDoc'].includes(state.view));
   const nav = ([v, ic, label, badge]) => h('div', { class: 'nav-item' + (active(v) ? ' active' : ''), onclick: () => go(v) }, h('span', { html: icon(ic, 17) }), label, badge ? h('span', { class: 'nav-count' + (v === 'deadlines' ? ' alert' : '') }, badge) : null);
   const r = roleDef();
   sb.replaceChildren(
@@ -208,7 +210,7 @@ function renderSidebar() {
 function render() {
   renderSidebar();
   const c = document.getElementById('content');
-  const views = { plans: viewPlans, plan: viewPlan, marks: viewMarks, assessments: viewAssessments, assess: viewAssess, iprmod: viewIprMod, tpl: viewTemplate, templates: viewTemplates, deadlines: viewDeadlines, ai: viewAiCenter, participants: viewParticipants, workshops: viewWorkshops, settings: viewSettings, docs: viewDocs };
+  const views = { plans: viewPlans, plan: viewPlan, marks: viewMarks, assessments: viewAssessments, assess: viewAssess, iprmod: viewIprMod, tpl: viewTemplate, templates: viewTemplates, deadlines: viewDeadlines, ai: viewAiCenter, participants: viewParticipants, workshops: viewWorkshops, settings: viewSettings, docs: viewDocs, intake: viewIntake, ownNew: viewOwnNew, ownEdit: viewOwnEdit, ownDoc: viewOwnDoc };
   const el = views[state.view]();
   el.classList.add('fade-in');
   c.replaceChildren(el);
@@ -221,8 +223,8 @@ function overdueCount() {
   const mine = roleId() ? new Set(groupOf(roleId()).map((p) => p.id)) : null;
   return (state.deadlines || []).filter((r) => (!mine || mine.has(r.participantId)) && r.items.some((x) => x.status === 'overdue')).length;
 }
-const VIEW_GROUP = { plans: 'Plany pracy', plan: 'Plany pracy', assessments: 'Oceny i IPR', assess: 'Oceny i IPR', iprmod: 'Oceny i IPR', deadlines: 'Oceny i IPR', templates: 'Wzory warsztatu', tpl: 'Wzory warsztatu', marks: 'Dane', participants: 'Dane', docs: 'Dane', workshops: 'Dane', ai: 'Aplikacja', settings: 'Aplikacja' };
-const VIEW_TITLES = { templates: 'Biblioteka wzorów', tpl: 'Wzór dokumentu', plans: 'Plany pracy', plan: 'Plan pracy', marks: 'Dziennik ocen', assessments: 'Oceny i IPR', assess: 'Ocena', iprmod: 'Modyfikacja IPR', deadlines: 'Terminy ocen', ai: 'Centrum AI', participants: 'Uczestnicy', workshops: 'Profile i zajęcia', settings: 'Ustawienia', docs: 'Dokumenty i skany' };
+const VIEW_GROUP = { intake: 'Dane', ownNew: 'Wzory warsztatu', ownEdit: 'Wzory warsztatu', ownDoc: 'Wzory warsztatu', plans: 'Plany pracy', plan: 'Plany pracy', assessments: 'Oceny i IPR', assess: 'Oceny i IPR', iprmod: 'Oceny i IPR', deadlines: 'Oceny i IPR', templates: 'Wzory warsztatu', tpl: 'Wzory warsztatu', marks: 'Dane', participants: 'Dane', docs: 'Dane', workshops: 'Dane', ai: 'Aplikacja', settings: 'Aplikacja' };
+const VIEW_TITLES = { intake: 'Dodaj z dokumentów', ownNew: 'Nowy szablon', ownEdit: 'Szablon', ownDoc: 'Dokument z szablonu', templates: 'Biblioteka wzorów', tpl: 'Wzór dokumentu', plans: 'Plany pracy', plan: 'Plan pracy', marks: 'Dziennik ocen', assessments: 'Oceny i IPR', assess: 'Ocena', iprmod: 'Modyfikacja IPR', deadlines: 'Terminy ocen', ai: 'Centrum AI', participants: 'Uczestnicy', workshops: 'Profile i zajęcia', settings: 'Ustawienia', docs: 'Dokumenty i skany' };
 
 function needAi() {
   if (aiReady()) return true;
@@ -629,10 +631,10 @@ function viewMarks() {
 
 // ───────────────────────── OCENY (lista) ─────────────────────────
 const assessPeriod = (a) => (a.type === 'month' ? cap(monthLabel(a.from)) : a.type === 'iprmod' ? `z dnia ${fmtDate(a.date)}` : `${fmtDate(a.from)} – ${fmtDate(a.to)}`);
-const assessWho = (a) => (a.type === 'tpl' ? wsShort(wsById(a.role)) || '—' : a.type === 'iprmod' || a.type === 'complex' || a.scope === 'all' ? 'rada programowa' : wsShort(wsById(a.role)) || '—');
+const assessWho = (a) => (a.type === 'tpl' || a.type === 'own' ? wsShort(wsById(a.role)) || '—' : a.type === 'iprmod' || a.type === 'complex' || a.scope === 'all' ? 'rada programowa' : wsShort(wsById(a.role)) || '—');
 
 function viewAssessments() {
-  const rows = state.assessments.filter((a) => state.assessFilter === 'all' || a.type === state.assessFilter).sort((a, b) => String(b.date || b.to).localeCompare(String(a.date || a.to)) || a.name.localeCompare(b.name, 'pl'));
+  const rows = state.assessments.filter((a) => state.assessFilter === 'all' || a.type === state.assessFilter || (state.assessFilter === 'tpl' && a.type === 'own')).sort((a, b) => String(b.date || b.to).localeCompare(String(a.date || a.to)) || a.name.localeCompare(b.name, 'pl'));
   let body;
   if (!state.assessments.length) body = emptyState('doc', 'Przygotuj pierwszą ocenę', 'Ocena półroczna, roczna i kompleksowa powstaje z ocen z dziennika: Sheherezada liczy stopień opanowania umiejętności, porównuje go z poprzednim okresem i składa opis według wzorów ze Standardów funkcjonowania WTZ. Modyfikacja IPR proponuje decyzje o celach i nowe cele.', h('button', { class: 'btn primary lg', onclick: () => newAssessSheet() }, iconEl('plus', 15), 'Nowa ocena'));
   else if (!rows.length) body = h('div', { class: 'card card-pad' }, h('div', { class: 'empty' }, 'Brak dokumentów tego rodzaju.'));
@@ -715,7 +717,8 @@ function newAssessSheet(opts = {}) {
 
 async function openAssess(id) { try { showAssess(await api.getAssessment(id)); } catch (e) { errToast(e); } }
 async function showAssess(a) {
-  state.assess = a; state.view = a.type === 'iprmod' ? 'iprmod' : a.type === 'tpl' ? 'tpl' : 'assess';
+  state.assess = a; state.view = a.type === 'iprmod' ? 'iprmod' : a.type === 'tpl' ? 'tpl' : a.type === 'own' ? 'ownDoc' : 'assess';
+  if (a.type === 'own') { try { state.ownTpl = await api.ownGet(a.templateId); } catch (_) { state.ownTpl = null; } }
   try { state.stats = await api.assessmentStats(a.id); } catch (_) { state.stats = null; }
   render(); document.getElementById('content').scrollTop = 0;
 }
@@ -887,7 +890,7 @@ async function aiConclusions(btn) {
 }
 
 async function previewAssess() {
-  try { await saveAssessSoon.flush(); const r = await api.previewAssessment(state.assess.id); showPreview(r, state.assess.type === 'iprmod' ? 'Podgląd modyfikacji IPR' : state.assess.type === 'tpl' ? 'Podgląd dokumentu' : 'Podgląd oceny', (f) => exportAssess(null, f)); } catch (e) { errToast(e); }
+  try { await saveAssessSoon.flush(); const r = await api.previewAssessment(state.assess.id); showPreview(r, state.assess.type === 'iprmod' ? 'Podgląd modyfikacji IPR' : ['tpl', 'own'].includes(state.assess.type) ? 'Podgląd dokumentu' : 'Podgląd oceny', (f) => exportAssess(null, f)); } catch (e) { errToast(e); }
 }
 async function exportAssess(btn, format) {
   const work = async () => { try { await saveAssessSoon.flush(); exportedToast(await api.exportAssessment(state.assess.id, format), format); } catch (e) { errToast(e); } };
@@ -1033,7 +1036,7 @@ const tplForRole = (d) => (d.scope !== 'all' || allDocs()) && (!d.roles || !role
 function viewTemplates() {
   const defs = state.info.templates || [];
   const mine = defs.filter(tplForRole), other = allDocs() ? defs.filter((d) => !tplForRole(d)) : [];
-  const docs = state.assessments.filter((a) => a.type === 'tpl').sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const docs = state.assessments.filter((a) => a.type === 'tpl' || a.type === 'own').sort((a, b) => String(b.date).localeCompare(String(a.date)));
   const card = (d) => h('div', { class: 'tpl-card card' },
     h('div', { class: 'tpl-ic', html: icon(d.icon, 22) }),
     h('div', { class: 'tpl-txt' }, h('b', null, d.title), h('div', { class: 'muted small' }, d.desc),
@@ -1042,6 +1045,8 @@ function viewTemplates() {
   return h('div', null,
     h('div', { class: 'toolbar' }, h('h1', null, 'Wzory warsztatu')),
     h('div', { class: 'page' },
+      ownSection(),
+      h('h3', { class: 'group-title', style: { marginTop: '18px' } }, 'Wzory z podpowiedziami'),
       h('div', { class: 'note-box' }, iconEl('info', 16), h('div', null, h('b', null, 'Wzory na podstawie dokumentacji warsztatu. '), 'Treść podpowiada się z dziennika ocen i karty uczestnika; wszystko poprawisz przed zapisem do Worda lub PDF. Dane warsztatu w nagłówku pochodzą z Ustawień.')),
       h('div', { class: 'tpl-grid' }, mine.map(card)),
       other.length ? [h('h3', { class: 'group-title', style: { marginTop: '18px' } }, 'Wzory innych ról'), h('div', { class: 'tpl-grid' }, other.map(card))] : null,
@@ -1180,7 +1185,7 @@ function viewParticipants() {
     });
   };
   let body;
-  if (!state.participants.length) body = emptyState('people', 'Dodaj uczestników warsztatu', 'Każdy uczestnik jest przypisany do pracowni. Na podstawie jego ocen cząstkowych plany uwzględniają pracę indywidualną, a oceny okresowe opisują postępy.', h('div', { style: { display: 'flex', gap: '8px', justifyContent: 'center' } }, h('button', { class: 'btn primary lg', onclick: () => editParticipant(null) }, iconEl('plus', 15), 'Dodaj uczestnika'), h('button', { class: 'btn lg', onclick: importSheet }, iconEl('upload', 15), 'Importuj z pliku')));
+  if (!state.participants.length) body = emptyState('people', 'Dodaj uczestników warsztatu', 'Każdy uczestnik jest przypisany do pracowni. Na podstawie jego ocen cząstkowych plany uwzględniają pracę indywidualną, a oceny okresowe opisują postępy.', h('div', { style: { display: 'flex', gap: '8px', justifyContent: 'center' } }, h('button', { class: 'btn lg', onclick: () => editParticipant(null) }, iconEl('plus', 15), 'Dodaj uczestnika'), h('button', { class: 'btn primary lg', onclick: openIntake }, iconEl('upload', 15), 'Wrzuć ich dokumenty'), h('button', { class: 'btn lg', onclick: importSheet }, iconEl('table', 15), 'Importuj listę')));
   else body = h('div', { class: 'card', style: { overflow: 'hidden' } }, h('table', { class: 'tbl list' },
     h('thead', null, h('tr', null, h('th', null, `Uczestnik (${list.length})`), h('th', null, 'Pracownia'), h('th', null, 'Orzeczenie'), h('th', null, 'Data przyjęcia'), h('th', null, 'Cele IPR'), h('th', null, ''))),
     h('tbody', null, list.map((p) => h('tr', { class: 'clickable' + (p.active === false ? ' off' : ''), onclick: () => editParticipant(p) },
@@ -1193,8 +1198,8 @@ function viewParticipants() {
   return h('div', null,
     h('div', { class: 'toolbar' }, h('h1', null, 'Uczestnicy'), h('div', { class: 'spacer' }),
       state.participants.length ? select([{ value: '', label: 'Wszystkie pracownie' }, ...ws.map((w) => ({ value: w.id, label: w.name }))], state.peopleFilter, (v) => { state.peopleFilter = v; render(); }) : null,
-      h('button', { class: 'btn', onclick: () => openDocs('') }, iconEl('scan', 14), 'Z dokumentu'),
-      h('button', { class: 'btn', onclick: importSheet }, iconEl('upload', 14), 'Importuj'),
+      h('button', { class: 'btn', onclick: openIntake }, iconEl('upload', 14), 'Z dokumentów'),
+      h('button', { class: 'btn', onclick: importSheet }, iconEl('table', 14), 'Importuj listę'),
       h('button', { class: 'btn primary', onclick: () => editParticipant(null) }, iconEl('plus', 14), 'Dodaj uczestnika')),
     h('div', { class: 'page' }, body,
       h('p', { class: 'group-footer', style: { maxWidth: '900px' } }, 'Dane uczestników są przechowywane wyłącznie na tym komputerze. Do AI nie trafiają imiona, nazwiska, PESEL, daty urodzenia ani adresy – pilnuje tego strażnik prywatności.')));

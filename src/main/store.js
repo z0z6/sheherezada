@@ -134,7 +134,7 @@ const DEFAULT_SETTINGS = {
   ui: { theme: 'system', accent: 'fiolet' }
 };
 
-const DATA_VERSION = 3;
+const DATA_VERSION = 4; // 4 – własne szablony warsztatu (templates) i dokumenty typu „own”
 
 const DEFAULT_DATA = {
   version: DATA_VERSION,
@@ -143,7 +143,8 @@ const DEFAULT_DATA = {
   participants: [],
   plans: [],
   marks: [], // oceny cząstkowe: { id, participantId, workshopId, skillId, date, level }
-  assessments: []
+  assessments: [],
+  templates: [] // własne szablony: { id, name, role, scope, fields, tables, file } – pliki .docx w folderze „szablony”
 };
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -219,7 +220,7 @@ function migrate(data) {
   return data;
 }
 
-const COLLECTIONS = ['participants', 'plans', 'assessments'];
+const COLLECTIONS = ['participants', 'plans', 'assessments', 'templates'];
 
 class Store {
   constructor(dir) {
@@ -306,8 +307,10 @@ class Store {
     for (const p of list) {
       const k = key(p);
       const src = { firstName: p.firstName, lastName: p.lastName, gender: p.gender || 'm', birthDate: p.birthDate || '', pesel: p.pesel || '', address: p.address || '' };
-      if (map.has(k)) { Object.assign(map.get(k), src); updated++; } else {
+      const mergeDis = (cur) => { if (!p.disability) return; const c = cur.disability || { degree: '', codes: [], number: '', issued: '', validUntil: '', therapy: '', notes: '' }; cur.disability = { ...c, degree: p.disability.degree || c.degree, codes: (p.disability.codes || []).length ? p.disability.codes : c.codes || [], notes: p.disability.notes || c.notes || '' }; };
+      if (map.has(k)) { Object.assign(map.get(k), src); mergeDis(map.get(k)); updated++; } else {
         const np = { id: p.id, refStyle: 'imie', workshopId: defaults.workshopId || '', admission: '', iprGoals: [], notes: '', active: true, createdAt: now, updatedAt: now, ...src };
+        mergeDis(np);
         map.set(k, np); this.data.participants.push(np); added++;
       }
     }
@@ -348,7 +351,7 @@ class Store {
     const inc = migrate(deepMerge(clone(DEFAULT_DATA), clone(incoming)));
     if (!Array.isArray(inc.workshops)) inc.workshops = clone(WORKSHOPS);
     const ai = clone(this.data.settings.ai);
-    const counts = { participants: 0, plans: 0, assessments: 0, marks: 0, workshops: 0 };
+    const counts = { participants: 0, plans: 0, assessments: 0, marks: 0, workshops: 0, templates: 0 };
     if (mode === 'replace') {
       inc.settings.ai = ai;
       inc.lastExportDir = this.data.lastExportDir;

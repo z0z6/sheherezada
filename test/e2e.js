@@ -1,7 +1,7 @@
 'use strict';
 // Test całej aplikacji w Electronie: okładka → kafelki → plan miesięczny i roczny, ocena półroczna,
 // modyfikacja IPR (z przeniesieniem do karty), ocena kompleksowa, terminy ocen, wzory warsztatu, eksport DOCX i PDF,
-// widoczność dokumentów według ról, motywy, zaszyfrowany plik z danymi.
+// uczestnicy z dokumentów (Word, zdjęcie – OCR), własne szablony, widoczność dokumentów według ról, motywy, zaszyfrowany plik z danymi.
 //   xvfb-run -a -s "-screen 0 1400x900x24" npm run test:e2e
 // SHZ_ELECTRON=<ścieżka> – inny Electron (np. 22 dla Windows 7); SHZ_E2E_SHOTS=1 – zostaw zrzuty ekranu.
 const { spawnSync } = require('child_process');
@@ -26,7 +26,7 @@ const H = `window.E = window.E || {
 const step = (name, body) => `${name}=${encodeURIComponent(`(async () => { ${H} try { ${body} } catch (e) { E.log.push('BŁĄD ${name}: ' + e.message); } })()`)}`;
 const steps = [
   step('okladka', `await E.until(() => document.querySelector('.cover-go')); E.ok('okładka');`),
-  step('kafelki', `document.querySelector('.cover-go').click(); await E.wait(500); await E.until(() => document.querySelectorAll('.tile').length === 13); if (document.querySelector('.tb-role').textContent.includes('Psycholog')) E.ok('kafelki i rola');`),
+  step('kafelki', `document.querySelector('.cover-go').click(); await E.wait(500); await E.until(() => document.querySelectorAll('.tile').length === 14); if (document.querySelector('.tb-role').textContent.includes('Psycholog')) E.ok('kafelki i rola');`),
   step('plan-miesieczny', `document.querySelectorAll('.tile')[0].click(); await E.click('Utwórz plan'); await E.until(() => state.view === 'plan' && state.plan && state.plan.type === 'month');
     if (state.plan.days.every((d) => d.blocks.map((b) => b.kind).join() === 'prep,activity,fixed,fixed,activity,fixed,fixed' && d.blocks.some((b) => b.start === '10:30' && b.end === '10:45') && d.blocks.some((b) => b.start === '13:30' && b.end === '13:45'))) E.ok('plan psychologa');
     await exportPlan(null, 'docx'); await exportPlan(null, 'pdf'); E.ok('eksport planu miesięcznego');`),
@@ -50,7 +50,7 @@ const steps = [
     await exportAssess(null, 'docx'); E.ok('eksport oceny psychologicznej');`),
   step('ipr-psycholog', `await Shell.goHome(); document.querySelectorAll('.tile')[10].click(); await E.click('Utwórz'); await E.until(() => state.view === 'tpl' && state.assess.templateId === 'psych-ipr');
     if (Object.values(state.assess.data.npo).some((v) => v === 'O' || v === 'P' || v === 'N')) E.ok('IPR psychologa N/P/O');`),
-  step('kwestionariusz', `await Shell.goHome(); document.querySelectorAll('.tile')[12].click(); await E.until(() => state.view === 'templates'); newTemplateSheet({ templateId: 'kwestionariusz' }); await E.click('Utwórz'); await E.until(() => state.view === 'tpl' && state.assess.templateId === 'kwestionariusz');
+  step('kwestionariusz', `await Shell.goHome(); document.querySelectorAll('.tile')[13].click(); await E.until(() => state.view === 'templates'); newTemplateSheet({ templateId: 'kwestionariusz' }); await E.click('Utwórz'); await E.until(() => state.view === 'tpl' && state.assess.templateId === 'kwestionariusz');
     if (Object.values(state.assess.data.kryteria.score).some((x) => x.value)) E.ok('kwestionariusz oceny kompleksowej');
     await exportAssess(null, 'pdf'); E.ok('eksport kwestionariusza');`),
   step('sprawozdanie', `await go('templates'); newTemplateSheet({ templateId: 'sprawozdanie' }); await E.click('Utwórz'); await E.until(() => state.view === 'tpl' && state.assess.templateId === 'sprawozdanie');
@@ -73,6 +73,27 @@ const steps = [
     await exportAssess(null, 'docx'); E.ok('zbiór rocznych planów pracowni');
     await saveSettings({ shell: { allDocs: false } }, true); await Shell.setRole('psycholog');
     if (!state.assessments.some((a) => a.role === 'multimedialna')) E.ok('psycholog nie widzi dokumentów pracowni');`),
+  step('wprowadzanie', `const F = (n) => { const b = atob(window.__testFiles[n]); const a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return new File([a], n, { type: /jpg$/.test(n) ? 'image/jpeg' : '' }); }; E.F = F;
+    await openIntake(); await intakeAdd(['ocena-1.doc', 'ocena-2.docx', 'ocena-zdjecie.jpg', 'orzeczenie-wtz.txt', 'karta-word.docx'].map(F)); await E.until(() => state.intake && !state.intake.running && state.intake.rows, 90000);
+    const R = state.intake.rows; const jan = R.find((r) => r.v.lastName === 'Kowalski'); const bas = R.find((r) => r.v.lastName === 'Wiśniewska');
+    const foto = state.intake.files.find((f) => f.name === 'ocena-zdjecie.jpg');
+    if (foto.people.length === 1 && foto.people[0].fields.birthDate.value === '1985-03-12' && foto.people[0].fields.degree.value === 'umiarkowany' && foto.people[0].fields.kind.value.codes.join() === '01-U' && foto.scans.length === 1) E.ok('OCR zdjęcia arkusza');
+    if (R.length === 3 && jan.files.length === 3 && bas.v.birthDate === '1991-11-05' && bas.v.degree === 'znaczny' && bas.v.codes.join() === '01-U,06-E') E.ok('odczyt danych z wielu plików');
+    document.getElementById('intake-save').click(); await E.until(() => state.view === 'participants');
+    const p = state.participants.find((x) => x.lastName === 'Wiśniewska'); if (p && p.disability.degree === 'znaczny' && p.documents.length === 1 && !/Barbar|Wiśniews/.test(p.documents[0].anonText) && p.adaptations.length) E.ok('karty uczestników z dokumentów');`),
+  step('wlasny-szablon', `await openOwnNew(); state.ownNew.main = E.F('ocena-1.docx'); state.ownNew.others = [E.F('ocena-2.docx')]; render(); document.getElementById('own-run').click(); await E.until(() => state.view === 'ownEdit', 30000);
+    const has = (s) => state.ownEdit.fields.some((f) => f.source === s); if (has('person.fullName') && has('person.birthDate') && has('marks.areas') && document.querySelectorAll('.own-paper .fchip').length > 10) E.ok('szablon z dokumentu Word');
+    document.getElementById('own-save').click(); await E.until(() => state.view === 'templates'); const tpl = state.own[0];
+    document.querySelector('[data-own] .btn.primary').click(); await E.until(() => document.querySelector('[data-pid]')); document.querySelector('[data-pid="' + state.participants.find((x) => x.lastName === 'Wiśniewska').id + '"]').click(); await E.click('Utwórz'); await E.until(() => state.view === 'ownDoc');
+    const val = (s) => state.assess.data[tpl.fields.find((f) => f.source === s).id].text; if (val('person.fullName') === 'Barbara Wiśniewska' && val('person.birthDate') === '05.11.1991 r.' && val('person.codes') === '01-U, 06-E') E.ok('dokument wypełniony z karty');
+    await exportAssess(null, 'docx'); await exportAssess(null, 'pdf'); E.ok('eksport z własnego szablonu');
+    await editOwn(tpl.id); await E.until(() => state.view === 'ownEdit'); ownRepeat(state.ownEdit, ownTables(state.ownEdit)[1], true); render(); document.getElementById('own-save').click(); await E.until(() => state.view === 'templates');
+    await editOwn(tpl.id); await E.until(() => state.view === 'ownEdit'); const q = ownParas(state.ownEdit).find((x) => x.text.startsWith('Podpis uczestnika')); q.segs[0].t = 'Podpis: ……'; q.segs[0].edited = true; render(); document.getElementById('own-save').click(); await E.until(() => state.view === 'templates');
+    const again = state.own.find((x) => x.id === tpl.id); const mine = state.assessments.find((x) => x.type === 'own'); const html = (await api.previewAssessment(mine.id)).html;
+    if (state.own.length === 1 && again.tables.length === 1 && again.fields.some((f) => f.type === 'table') && html.includes('Podpis: ……') && !html.includes('{{')) E.ok('poprawianie zapisanego szablonu');`),
+  step('szablon-ze-zdjecia', `await openOwnNew(); state.ownNew.main = E.F('ocena-zdjecie.jpg'); render(); document.getElementById('own-run').click(); await E.until(() => state.view === 'ownEdit', 60000);
+    const E1 = state.ownEdit; if (ownTables(E1).length === 2 && E1.fields.some((f) => f.source === 'person.fullName') && E1.fields.filter((f) => f.type === 'check').length === 2) E.ok('szablon ze zdjęcia');
+    E1.name = 'Ocena ze zdjęcia'; document.getElementById('own-save').click(); await E.until(() => state.view === 'templates' && state.own.length === 2); E.ok('zapis szablonu ze zdjęcia');`),
   step('szyfrowanie', `const before = (await api.listParticipants()).length;
     const pw = await api.vault.generate();
     let weak = false; try { await api.vault.export('słabe hasło'); } catch (e) { weak = true; }
@@ -83,6 +104,7 @@ const steps = [
     const sum = await api.vault.open(f.token, pw);
     const res = await api.vault.apply(f.token, 'replace'); await reloadData();
     if (wrong && sum.participants === before && res.participants === before && (await api.listParticipants()).length === before) E.ok('odczyt zaszyfrowanego pliku');
+    if (sum.templates === 2 && state.own.length === 2 && (await api.previewAssessment(state.assessments.find((x) => x.type === 'own').id)).html.includes('Barbara Wiśniewska')) E.ok('szablony w zaszyfrowanym pliku');
     await go('settings'); vaultExportSheet(); await E.wait(200); await E.until(() => E.btn('Zaszyfruj')); [...document.querySelectorAll('.sheet-overlay button')].find((b) => b.textContent.includes('Wygeneruj')).click(); await E.until(() => document.querySelector('.pw-code'));
     if (/^[A-Z2-9-]{29}$/.test(document.querySelector('.pw-code').textContent)) E.ok('okno szyfrowania');`),
   step('centrum-ai', `await go('ai'); if (document.querySelector('.content').textContent.includes('Centrum AI')) E.ok('centrum AI'); console.log('E2E:' + JSON.stringify(E.log));`)
@@ -92,20 +114,20 @@ const electron = process.env.SHZ_ELECTRON || require('electron');
 const d0 = new Date(); const today = `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, '0')}-${String(d0.getDate()).padStart(2, '0')}`;
 const vaultFile = path.join(out, `Sheherezada-dane-${today}.shz`);
 const r = spawnSync(electron, [root, '--no-sandbox', '--disable-gpu'], {
-  env: { ...process.env, SHZ_DATA_DIR: data, SHZ_SHOTS: shots, SHZ_EXPORT_DIR: out, SHZ_VAULT_FILE: vaultFile, SHZ_STEPS: steps.join(','), SHZ_WAIT: '400' },
-  encoding: 'utf8', timeout: 240000
+  env: { ...process.env, SHZ_DATA_DIR: data, SHZ_SHOTS: shots, SHZ_EXPORT_DIR: out, SHZ_VAULT_FILE: vaultFile, SHZ_TEST_DIR: path.join(__dirname, 'fixtures'), SHZ_STEPS: steps.join(','), SHZ_WAIT: '400' },
+  encoding: 'utf8', timeout: 420000
 });
 const outText = `${r.stdout}\n${r.stderr}`;
 const m = /E2E:(\[.*\])/.exec(outText);
 const log = m ? JSON.parse(m[1]) : [];
-const expected = ['okładka', 'kafelki i rola', 'plan psychologa', 'eksport planu miesięcznego', 'plan roczny', 'eksport planu rocznego', 'ocena półroczna psychologa', 'eksport oceny półrocznej', 'modyfikacja IPR w karcie', 'eksport modyfikacji IPR', 'ocena kompleksowa', 'eksport oceny kompleksowej', 'terminy ocen', 'ocena psychologiczna ze wzoru', 'eksport oceny psychologicznej', 'IPR psychologa N/P/O', 'kwestionariusz oceny kompleksowej', 'eksport kwestionariusza', 'sprawozdanie grupy', 'eksport sprawozdania', 'motyw Djina w obszarze roboczym', 'karmin na kafelkach', 'pracownia nie widzi dokumentów psychologa', 'plan pracy pracowni', 'eksport planu pracowni', 'widok kierownika', 'zbiór rocznych planów pracowni', 'psycholog nie widzi dokumentów pracowni', 'zapis zaszyfrowanego pliku', 'odczyt zaszyfrowanego pliku', 'okno szyfrowania', 'centrum AI'];
+const expected = ['okładka', 'kafelki i rola', 'plan psychologa', 'eksport planu miesięcznego', 'plan roczny', 'eksport planu rocznego', 'ocena półroczna psychologa', 'eksport oceny półrocznej', 'modyfikacja IPR w karcie', 'eksport modyfikacji IPR', 'ocena kompleksowa', 'eksport oceny kompleksowej', 'terminy ocen', 'ocena psychologiczna ze wzoru', 'eksport oceny psychologicznej', 'IPR psychologa N/P/O', 'kwestionariusz oceny kompleksowej', 'eksport kwestionariusza', 'sprawozdanie grupy', 'eksport sprawozdania', 'motyw Djina w obszarze roboczym', 'karmin na kafelkach', 'pracownia nie widzi dokumentów psychologa', 'plan pracy pracowni', 'eksport planu pracowni', 'widok kierownika', 'zbiór rocznych planów pracowni', 'psycholog nie widzi dokumentów pracowni', 'zapis zaszyfrowanego pliku', 'odczyt zaszyfrowanego pliku', 'okno szyfrowania', 'centrum AI', 'OCR zdjęcia arkusza', 'odczyt danych z wielu plików', 'karty uczestników z dokumentów', 'szablon z dokumentu Word', 'dokument wypełniony z karty', 'eksport z własnego szablonu', 'poprawianie zapisanego szablonu', 'szablon ze zdjęcia', 'zapis szablonu ze zdjęcia', 'szablony w zaszyfrowanym pliku'];
 
 (async () => {
   let fail = 0;
   for (const e of expected) { const ok = log.includes(e); if (!ok) fail++; console.log(ok ? '✓' : '✗', e); }
   for (const l of log.filter((x) => x.startsWith('BŁĄD'))) { console.log('✗', l); fail++; }
   const files = fs.existsSync(out) ? fs.readdirSync(out) : [];
-  const want = [/^Plan miesięczny – Psycholog/, /^Plan roczny – Psycholog/, /^Ocena półroczna – /, /^Modyfikacja IPR – /, /^Ocena kompleksowa – .*\.pdf$/, /^Ocena psychologiczna – .*\.docx$/, /^Kwestionariusz oceny kompleksowej – .*\.pdf$/, /^Sprawozdanie roczne z pracy – grupa.*\.docx$/, /^Plan pracy pracowni – Multimedialna – .*\.docx$/, /^Roczne plany pracowni – zbiór – \d{4}\.docx$/];
+  const want = [/^Plan miesięczny – Psycholog/, /^Plan roczny – Psycholog/, /^Ocena półroczna – /, /^Modyfikacja IPR – /, /^Ocena kompleksowa – .*\.pdf$/, /^Ocena psychologiczna – .*\.docx$/, /^Kwestionariusz oceny kompleksowej – .*\.pdf$/, /^Sprawozdanie roczne z pracy – grupa.*\.docx$/, /^Plan pracy pracowni – Multimedialna – .*\.docx$/, /^Roczne plany pracowni – zbiór – \d{4}\.docx$/, /^Półroczna ocena funkcjonowania uczestnika – Barbara Wiśniewska.*\.pdf$/];
   for (const w of want) { const f = files.find((x) => w.test(x)); if (!f) fail++; console.log(f ? '✓' : '✗', 'plik', f || w); }
   if (fs.existsSync(vaultFile)) {
     const buf = fs.readFileSync(vaultFile);
@@ -134,6 +156,13 @@ const expected = ['okładka', 'kafelki i rola', 'plan psychologa', 'eksport plan
     if (!ok) fail++;
     console.log(ok ? '✓' : '✗', 'treść DOCX zbioru rocznych planów');
   }
+  const wl = files.find((x) => /^Półroczna ocena funkcjonowania uczestnika.*\.docx$/.test(x));
+  if (wl) {
+    const xml = await (await JSZip.loadAsync(fs.readFileSync(path.join(out, wl)))).file('word/document.xml').async('string');
+    const ok = xml.includes('Barbara Wiśniewska') && xml.includes('Współpraca w grupie') && !/Kowalsk|\{\{/.test(xml);
+    if (!ok) fail++;
+    console.log(ok ? '✓' : '✗', 'treść DOCX z własnego szablonu');
+  } else { fail++; console.log('✗ brak DOCX z własnego szablonu'); }
   if (fail) { console.log(outText.split('\n').filter((l) => /renderer|Error|BŁĄD/.test(l)).slice(0, 30).join('\n')); }
   console.log(fail ? `\n${fail} błędów (zrzuty: ${shots})` : '\nTest e2e zakończony powodzeniem.');
   if (!process.env.SHZ_E2E_SHOTS && !fail) fs.rmSync(tmp, { recursive: true, force: true });
