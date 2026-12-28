@@ -24,6 +24,9 @@ const { ROLES } = require('./workshops-default');
 const { EXTRA } = require('./workshops-extra');
 const registerOwn = require('./ipc-own');
 const OWN = require('./own');
+const registerKit = require('./ipc-kit');
+const KIT = require('./kit');
+const SKEL = require('./skeleton');
 const compat = require('./compat');
 
 const APP_NAME = 'Sheherezada';
@@ -259,21 +262,34 @@ function assessListItem(a) {
   return { id: a.id, type: a.type, ownName: a.type === 'own' ? ((own.template(a) || {}).name || '(usunięty szablon)') : undefined, templateId: a.templateId || '', from: a.from, to: a.to, date: a.date, participantId: a.participantId, role: a.role || '', scope: a.scope || '', name, updatedAt: a.updatedAt };
 }
 
+// Wspólne wykończenie modelu: zmiany terapeuty w szablonie (zestaw dokumentów) i jednolity szkielet wizualny.
+const docRole = (doc) => doc.workshopId || doc.role || store.settings.role || '';
+function finish(model, doc, custom) {
+  const id = KIT.itemIdOf(doc); const role = docRole(doc);
+  const c = custom !== undefined ? custom : KIT.kitOf(store.settings, role).custom[id];
+  const item = KIT.catalog(role).find((x) => x.id === id);
+  const council = doc.type === 'complex' || doc.scope === 'all' || doc.templateId === 'plany-roczne';
+  return SKEL.applyModel(KIT.applyCustom(model, c, store.settings.template.justify ? 'both' : 'left'), SKEL.skeletonFor(store.settings, store.workshops, role, { council, title: (c && c.title) || (item && item.title) || '' }));
+}
 // Model i tytuł dokumentu oceny albo modyfikacji IPR.
-function assessDoc(a) {
-  const c = assessCtx(a);
+function assessDoc(a, custom, person) {
+  const c = person ? { workshops: store.workshops, marks: store.data.marks, settings: store.settings, person, group: [] } : assessCtx(a);
+  const r = assessBase(a, c);
+  return { ...r, model: finish(r.model, a, custom) };
+}
+function assessBase(a, c) {
   if (a.type === 'iprmod') return { model: IPR.buildIprModModel(a, c), title: IPR.iprModTitle(a, c.person) };
   if (a.type === 'tpl') return { model: TPL.buildTemplateModel(a, c), title: TPL.templateTitle(a, c.person, c.workshops) };
   return { model: AS.buildAssessmentModel(a, c), title: AS.assessmentTitle(a, c.person) };
 }
 
-async function htmlToPdf(html) {
+async function htmlToPdf(html, footer) {
   const tmp = path.join(app.getPath('temp'), `sheherezada-${crypto.randomUUID()}.html`);
   fs.writeFileSync(tmp, html, 'utf8');
   const w = new BrowserWindow({ show: false, webPreferences: { sandbox: true, javascript: false } });
   try {
     await w.loadFile(tmp);
-    return await w.webContents.printToPDF({ preferCSSPageSize: true, printBackground: true });
+    return await w.webContents.printToPDF({ preferCSSPageSize: true, printBackground: true, ...(footer ? { displayHeaderFooter: true, headerTemplate: '<span></span>', footerTemplate: footer } : {}) });
   } finally {
     w.destroy();
     try { fs.unlinkSync(tmp); } catch (_) { /* ignore */ }
@@ -307,14 +323,15 @@ async function exportFile(base, format, make) {
   return { path: target };
 }
 
-const exportModel = (model, base, format, title) => exportFile(base, format, () => (format === 'pdf' ? htmlToPdf(renderHtml(model, { title })) : renderDocx(model, { title, author: store.settings.profile.name })));
+const modelBuffer = (model, format, title) => (format === 'pdf' ? htmlToPdf(renderHtml(model, { title }), model.format.skeleton && SKEL.footerHtml(model.format.skeleton)) : renderDocx(model, { title, author: store.settings.profile.name }));
+const exportModel = (model, base, format, title) => exportFile(base, format, () => modelBuffer(model, format, title));
 
 const preview = (model) => ({ html: renderBody(model), format: model.format, fontCss: FONT_FALLBACK[model.format.font] || 'serif' });
 
-function planModel(plan) {
+function planModel(plan, custom) {
   const c = planCtx(plan);
   PL.syncLinked(plan);
-  return PL.buildPlanModel(plan, { ...c, participants: store.list('participants'), scale: store.settings.scale });
+  return finish(PL.buildPlanModel(plan, { ...c, participants: store.list('participants'), scale: store.settings.scale }), plan, custom);
 }
 
 // ─────────────────────────── IPC ───────────────────────────
@@ -450,6 +467,64 @@ function attachDocument({ participantId, personal, disability, doc, scans, overw
   return { participant: p, docId };
 }
 
+// ───────────── tworzenie i odświeżanie dokumentów (pojedynczo i w komplecie) ─────────────
+// save = false – tylko przykład do podglądu szablonu, nic się nie zapisuje
+function createPlan({ type, workshopId, date, theme, participantIds }, save = true) {
+  const workshop = workshopOf(workshopId);
+  const general = workshop.kind === 'specialist' ? null : store.general();
+  const participants = Array.isArray(participantIds) ? participantIds.map((id) => store.get('participants', id)).filter(Boolean) : groupOf(workshopId);
+  const plan = PL.generatePlan({ id: uid(), type, start: date, workshop, general: general && general.id !== workshop.id ? general : null, participants, marks: store.data.marks, settings: store.settings, seed: Math.floor(Math.random() * 1e9), theme });
+  return save ? store.put('plans', plan) : plan;
+}
+function createAssessment({ type, participantId, participant: sample, date, role, scope, templateId, from, to }, save = true) {
+  const put = (x) => (save ? store.put('assessments', x) : Object.assign(x, { _sample: sample }));
+  if (type === 'own') return put(own.create({ templateId, participantId, date, from, to, role }));
+  if (type === 'tpl') {
+    const d = TPL.def(templateId);
+    if (!d) throw new Error('Nieznany wzór dokumentu.');
+    let r = role || store.settings.role;
+    if (d.roles && !d.roles.includes(r)) r = d.roles[0];
+    const participant = d.scope === 'participant' ? sample || must('participants', participantId) : null;
+    const group = d.scope === 'group' ? groupOf(r) : [];
+    return put(TPL.newTemplateDoc(uid(), { templateId, participant, date: date || X.today(), role: r, group, workshops: store.workshops, marks: store.data.marks, settings: store.settings }));
+  }
+  const participant = sample || must('participants', participantId);
+  if (type === 'iprmod') {
+    const m = IPR.newIprMod(uid(), { participant, date: date || X.today(), workshops: store.workshops, marks: store.data.marks, settings: store.settings });
+    const last = store.list('assessments').filter((x) => x.participantId === participant.id && ['half', 'year', 'complex'].includes(x.type)).sort((x, y) => String(y.date).localeCompare(String(x.date)))[0];
+    if (last) m.basis = `${{ half: 'półroczna ocena indywidualnych efektów rehabilitacji', year: 'okresowa ocena realizacji IPR', complex: 'kompleksowa ocena realizacji IPR' }[last.type]} z dnia ${X.fmtDate(last.date)}`;
+    return put(m);
+  }
+  const a = AS.newAssessment(uid(), { type, participant, date: date || X.today(), workshops: store.workshops, role: role || store.settings.role, scope });
+  AS.refreshAuto(a, sample ? { workshops: store.workshops, marks: store.data.marks, settings: store.settings, person: sample, group: [] } : assessCtx(a));
+  return put(a);
+}
+function refreshDoc(a, all) {
+  if (a.type === 'own') own.refresh(a);
+  else if (a.type === 'tpl') TPL.refreshTemplate(a, assessCtx(a), !!all);
+  else if (a.type !== 'iprmod') AS.refreshAuto(a, assessCtx(a));
+  return store.put('assessments', a);
+}
+function registerKitIpc() {
+  registerKit({
+    handle, store, groupOf, createPlan, createAssessment, refreshDoc, emit, previewModel: preview,
+    modelOf: (doc, { custom }) => (doc.months || doc.weeks ? { model: planModel(doc, custom) } : assessDoc(doc, custom, doc.participantId ? doc._sample : null)),
+    renderDoc: async (kind, doc, format) => {
+      if (kind === 'plans') { const title = PL.planTitle(doc, store.workshop(doc.workshopId)); return { name: title, buffer: await modelBuffer(planModel(doc), format, title) }; }
+      if (doc.type === 'own') return own.render(doc, format);
+      const { model, title } = assessDoc(doc); return { name: title, buffer: await modelBuffer(model, format, title) };
+    },
+    pickFolder: async () => {
+      if (env('EXPORT_DIR')) return env('EXPORT_DIR');
+      const last = store.data.lastExportDir;
+      const r = await dialog.showOpenDialog(win, { title: 'Gdzie zapisać komplet dokumentów?', buttonLabel: 'Zapisz tutaj', defaultPath: last && fs.existsSync(last) ? last : app.getPath('documents'), properties: ['openDirectory', 'createDirectory'] });
+      if (r.canceled || !r.filePaths[0]) return null;
+      store.data.lastExportDir = r.filePaths[0]; store.save();
+      return r.filePaths[0];
+    }
+  });
+}
+
 function handle(channel, fn) {
   ipcMain.handle(channel, async (_e, ...args) => {
     try { return { ok: true, data: await fn(...args) }; } catch (err) { return { ok: false, error: err.message || String(err) }; }
@@ -458,6 +533,7 @@ function handle(channel, fn) {
 
 function registerIpc() {
   own = registerOwn({ handle, store, uid, dataDir, visibleTo, groupOf, exportFile, htmlToPdf, attachDocument });
+  registerKitIpc();
 
   handle('app:info', () => ({ ownSources: OWN.SOURCES.map(({ id, group, label }) => ({ id, group, label })), name: APP_NAME, version: app.getVersion(), platform: process.platform, legacy: compat.legacy, dataDir, portable: !!portableDir,
     roles: ROLES, templates: EXTRA.map((w) => ({ id: w.id, name: w.name })), engagement: AS.ENGAGEMENT, cooperation: AS.COOPERATION, dzialy: AS.DZIALY, zat: AS.ZAT,
@@ -631,13 +707,7 @@ function registerIpc() {
   handle('plans:list', () => store.list('plans').filter((p) => visibleTo(p.workshopId)).map(planListItem));
   handle('plans:get', (id) => mustSee(must('plans', id), 'workshopId'));
   handle('plans:group', (workshopId) => groupOf(workshopId).map((p) => p.id));
-  handle('plans:create', ({ type, workshopId, date, theme, participantIds }) => {
-    const workshop = workshopOf(workshopId);
-    const general = workshop.kind === 'specialist' ? null : store.general();
-    const participants = Array.isArray(participantIds) ? participantIds.map((id) => store.get('participants', id)).filter(Boolean) : groupOf(workshopId);
-    const plan = PL.generatePlan({ id: uid(), type, start: date, workshop, general: general && general.id !== workshop.id ? general : null, participants, marks: store.data.marks, settings: store.settings, seed: Math.floor(Math.random() * 1e9), theme });
-    return store.put('plans', plan);
-  });
+  handle('plans:create', (o) => createPlan(o));
   // refresh = zmieniono zajęcia w blokach: odśwież pracę indywidualną (najsłabsza umiejętność każdego uczestnika)
   handle('plans:save', (plan, refresh) => {
     if (!plan || !plan.id) throw new Error('Nieprawidłowe dane planu.');
@@ -676,34 +746,10 @@ function registerIpc() {
   // ── oceny okresowe i kompleksowe ──
   handle('assessments:list', () => store.list('assessments').filter((a) => visibleTo(a.role)).map(assessListItem));
   handle('assessments:get', (id) => mustSee(must('assessments', id), 'role'));
-  handle('assessments:create', ({ type, participantId, date, role, scope, templateId, from, to }) => {
-    if (type === 'own') return store.put('assessments', own.create({ templateId, participantId, date, from, to, role }));
-    if (type === 'tpl') {
-      const d = TPL.def(templateId);
-      if (!d) throw new Error('Nieznany wzór dokumentu.');
-      let r = role || store.settings.role;
-      if (d.roles && !d.roles.includes(r)) r = d.roles[0];
-      const participant = d.scope === 'participant' ? must('participants', participantId) : null;
-      const group = d.scope === 'group' ? groupOf(r) : [];
-      const t = TPL.newTemplateDoc(uid(), { templateId, participant, date: date || X.today(), role: r, group, workshops: store.workshops, marks: store.data.marks, settings: store.settings });
-      return store.put('assessments', t);
-    }
-    const participant = must('participants', participantId);
-    if (type === 'iprmod') {
-      const m = IPR.newIprMod(uid(), { participant, date: date || X.today(), workshops: store.workshops, marks: store.data.marks, settings: store.settings });
-      const last = store.list('assessments').filter((x) => x.participantId === participantId && ['half', 'year', 'complex'].includes(x.type)).sort((x, y) => String(y.date).localeCompare(String(x.date)))[0];
-      if (last) m.basis = `${{ half: 'półroczna ocena indywidualnych efektów rehabilitacji', year: 'okresowa ocena realizacji IPR', complex: 'kompleksowa ocena realizacji IPR' }[last.type]} z dnia ${X.fmtDate(last.date)}`;
-      return store.put('assessments', m);
-    }
-    const a = AS.newAssessment(uid(), { type, participant, date: date || X.today(), workshops: store.workshops, role: role || store.settings.role, scope });
-    AS.refreshAuto(a, assessCtx(a));
-    return store.put('assessments', a);
-  });
+  handle('assessments:create', (o) => createAssessment(o));
   handle('assessments:save', (a, refresh) => {
     if (!a || !a.id) throw new Error('Nieprawidłowe dane oceny.');
-    if (a.type === 'own') { if (refresh) own.refresh(a); } else if (refresh && a.type === 'tpl') TPL.refreshTemplate(a, assessCtx(a), refresh === 'all');
-    else if (refresh && a.type !== 'iprmod') AS.refreshAuto(a, assessCtx(a));
-    return store.put('assessments', a);
+    return refresh ? refreshDoc(a, refresh === 'all') : store.put('assessments', a);
   });
   handle('assessments:stats', (id) => { const a = must('assessments', id); if (a.type === 'tpl' || a.type === 'own') return null; return a.type === 'iprmod' ? IPR.statsFor(a, assessCtx(a)) : AS.computeStats(a, assessCtx(a)); });
   // modyfikacja IPR: nowe propozycje celów i przeniesienie do karty uczestnika

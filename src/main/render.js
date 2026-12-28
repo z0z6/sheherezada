@@ -73,9 +73,10 @@ function tableXml(b, f, usable) {
   const widths = b.cols.map((c) => Math.floor(usable * (c.w || 1) / total));
   const border = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((k) => `<w:${k} w:val="single" w:sz="4" w:space="0" w:color="000000"/>`).join('');
   const tc = (content, i, o = {}) => `<w:tc><w:tcPr><w:tcW w:w="${o.span ? usable : widths[i]}" w:type="dxa"/>${o.span ? `<w:gridSpan w:val="${b.cols.length}"/>` : ''}${o.fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${o.fill}"/>` : ''}</w:tcPr>${cellParas(content, st, f, o)}</w:tc>`;
-  const head = `<w:tr><w:trPr><w:tblHeader/><w:cantSplit/></w:trPr>${b.cols.map((c, i) => tc(c.text, i, { bold: true, fill: 'E7E7E7', center: true })).join('')}</w:tr>`;
+  const sk = f.skeleton;
+  const head = `<w:tr><w:trPr><w:tblHeader/><w:cantSplit/></w:trPr>${b.cols.map((c, i) => tc(c.text, i, { bold: true, fill: sk ? sk.fill : 'E7E7E7', center: true })).join('')}</w:tr>`;
   const rows = b.rows.map((r) => (r && r.section
-    ? `<w:tr><w:trPr><w:cantSplit/></w:trPr>${tc(r.section, 0, { span: true, bold: true, fill: 'F3F3F3' })}</w:tr>`
+    ? `<w:tr><w:trPr><w:cantSplit/></w:trPr>${tc(r.section, 0, { span: true, bold: true, fill: sk ? sk.light : 'F3F3F3' })}</w:tr>`
     : `<w:tr><w:trPr><w:cantSplit/></w:trPr>${r.map((c, i) => tc(c, i)).join('')}</w:tr>`)).join('');
   return `<w:tbl><w:tblPr><w:tblW w:w="${usable}" w:type="dxa"/><w:tblBorders>${border}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="30" w:type="dxa"/><w:left w:w="80" w:type="dxa"/><w:bottom w:w="30" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${widths.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>${head}${rows}</w:tbl><w:p><w:pPr><w:spacing w:before="0" w:after="60"/></w:pPr></w:p>`;
 }
@@ -85,13 +86,14 @@ async function renderDocx(model, meta = {}) {
   const m = cm(f.marginCm);
   const pageW = f.landscape ? 16838 : 11906, pageH = f.landscape ? 11906 : 16838;
   const usable = pageW - 2 * m;
-  const body = `${model.blocks.map((b) => (b.kind === 'table' ? tableXml(b, f, usable) : b.kind === 'pagebreak' ? '<w:p><w:r><w:br w:type="page"/></w:r></w:p>' : paraXml(b, f))).join('')}<w:sectPr><w:pgSz w:w="${pageW}" w:h="${pageH}"${f.landscape ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${m}" w:right="${m}" w:bottom="${m}" w:left="${m}" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>`;
-  return packDocx(body, f, meta);
+  const sk = f.skeleton; const SK = sk && require('./skeleton');
+  const body = `${model.blocks.map((b) => (b.kind === 'table' ? tableXml(b, f, usable) : b.kind === 'pagebreak' ? '<w:p><w:r><w:br w:type="page"/></w:r></w:p>' : paraXml(b, f))).join('')}<w:sectPr>${sk ? SK.REFS : ''}<w:pgSz w:w="${pageW}" w:h="${pageH}"${f.landscape ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${m}" w:right="${m}" w:bottom="${m}" w:left="${m}" w:header="${sk ? 567 : 708}" w:footer="${sk ? 567 : 708}" w:gutter="0"/>${sk ? '<w:titlePg/>' : ''}</w:sectPr>`;
+  return packDocx(body, f, { ...meta, header: sk && SK.partXml('hdr', SK.headerXml(sk, usable)), footer: sk && SK.partXml('ftr', SK.footerXml(sk, usable)) });
 }
 
 // Paczka .docx z gotowej treści <w:body> (używana też przez docx.js przy szablonach ze skanów).
 async function packDocx(body, f, meta = {}) {
-  const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
   const document = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document ${NS}><w:body>${body}</w:body></w:document>`;
   const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -113,6 +115,7 @@ async function packDocx(body, f, meta = {}) {
   zip.file('word/styles.xml', styles);
   zip.file('word/settings.xml', settings);
   zip.file('docProps/core.xml', core);
+  if (meta.header) await require('./skeleton').addParts(zip, meta.header, meta.footer);
   return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
 }
 
@@ -143,7 +146,7 @@ body { font-family: ${font}; font-size: ${f.size}pt; color: #000; -webkit-print-
 p { margin: 0; orphans: 2; widows: 2; }
 @media print { .k-pagebreak-screen { display: none; } }
 tr { break-inside: avoid; } thead { display: table-header-group; }
-</style></head><body>${model.blocks.map((b) => blockHtml(b, f)).join('\n')}</body></html>`;
+</style></head><body>${renderBody(model)}</body></html>`;
 }
 
 function cellHtml(cell) {
@@ -156,14 +159,14 @@ function tableHtml(b, f) {
   const total = b.cols.reduce((s, c) => s + (c.w || 1), 0);
   const td = `border:0.5pt solid #000;padding:2pt 4pt;vertical-align:top;font-size:${st.size}pt;line-height:1.2;text-align:left;word-wrap:break-word`;
   const cols = b.cols.map((c) => `<col style="width:${((c.w || 1) * 100 / total).toFixed(2)}%">`).join('');
-  const head = `<tr>${b.cols.map((c) => `<th style="${td};background:#e7e7e7;text-align:center">${cellHtml(c.text)}</th>`).join('')}</tr>`;
+  const head = `<tr>${b.cols.map((c) => `<th style="${td};background:#${f.skeleton ? f.skeleton.fill : 'e7e7e7'};text-align:center">${cellHtml(c.text)}</th>`).join('')}</tr>`;
   const rows = b.rows.map((r) => (r && r.section
-    ? `<tr><td colspan="${b.cols.length}" style="${td};background:#f3f3f3;font-weight:bold">${esc(r.section)}</td></tr>`
+    ? `<tr><td colspan="${b.cols.length}" style="${td};background:#${f.skeleton ? f.skeleton.light : 'f3f3f3'};font-weight:bold">${esc(r.section)}</td></tr>`
     : `<tr>${r.map((c) => `<td style="${td}">${cellHtml(c)}</td>`).join('')}</tr>`)).join('');
   return `<table class="k-table" style="width:100%;border-collapse:collapse;table-layout:fixed;margin:2pt 0 6pt"><colgroup>${cols}</colgroup><thead>${head}</thead><tbody>${rows}</tbody></table>`;
 }
 
 const blockHtml = (b, f) => (b.kind === 'table' ? tableHtml(b, f) : b.kind === 'pagebreak' ? '<div class="k-pagebreak" style="break-after:page;height:0"></div><hr class="k-pagebreak-screen" style="border:0;border-top:1px dashed #bbb;margin:18pt 0">' : paraHtml(b, f));
-const renderBody = (model) => model.blocks.map((b) => blockHtml(b, model.format)).join('\n');
+const renderBody = (model) => (model.format.skeleton ? require('./skeleton').headerHtml(model.format.skeleton) : '') + model.blocks.map((b) => blockHtml(b, model.format)).join('\n');
 
 module.exports = { renderDocx, packDocx, renderHtml, renderBody, paraStyle, FONT_FALLBACK };

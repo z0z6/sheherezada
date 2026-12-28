@@ -11,6 +11,8 @@ const DOCX = require('../src/main/docx');
 const OWN = require('../src/main/own');
 const XML = require('../src/main/xml');
 const imp = require('../src/main/import');
+const SKEL = require('../src/main/skeleton');
+const KIT = require('../src/main/kit');
 
 const fx = (n) => fs.readFileSync(path.join(__dirname, 'fixtures', n));
 const read = async (n) => { const r = await READ.readDocument(n, fx(n)); return { ...r, rows: READ.rowsOf(r.blocks), text: READ.textOf(r.blocks) }; };
@@ -142,5 +144,53 @@ module.exports = async function run(t) {
     assert(flat.includes('Uczestnik: Ewa Lis, do lekkiego stopnia')); assert(flat.includes('Uwagi: ..........')); assert(flat.includes('pierwszy\ndrugi')); assert(flat.includes('☒ zgoda'));
     assert(flat.includes('1.\tx\t1\n2.\ty\t2\n3.\tz\t3') && !/\n4\./.test(flat)); assert(!/\{\{/.test(flat));
     const html = await DOCX.toHtml(pkg); assert(/Ewa Lis/.test(html.body) && /<table/.test(html.body));
+  });
+
+  // ───────── zestaw dokumentów i jednolity wygląd ─────────
+  const { WORKSHOPS } = require('../src/main/workshops-default'); const { DEFAULT_SETTINGS } = require('../src/main/store');
+  const settings = () => { const s = JSON.parse(JSON.stringify(DEFAULT_SETTINGS)); s.profile = { name: 'Ewa Lis', title: 'terapeuta', city: 'Kraków', institution: 'Warsztat Terapii Zajęciowej „Promyk”\nul. Nowa 1' }; return s; };
+  await t('Jednolity wygląd: własny dokument dostaje wspólny nagłówek i stopkę, a treść zostaje', async () => {
+    for (const [name, role] of [['ocena-1.docx', 'gospodarstwo'], ['karta-word.docx', 'psycholog']]) {
+      const before = (await read(name)).text; const pkg = await DOCX.load(fx(name), { cleanUp: true });
+      await SKEL.applyPkg(pkg, SKEL.skeletonFor(settings(), WORKSHOPS, role, { title: 'Test' }));
+      const buf = await DOCX.save(pkg); const zip = await JSZip.loadAsync(buf);
+      const after = READ.textOf((await DOCX.structure(await DOCX.load(buf))).find((p) => p.part === 'body').blocks);
+      for (const l of before.split('\n').map((x) => x.trim()).filter((x) => x && !/^Warsztat Terapii/.test(x))) assert(after.includes(l), `${name}: zniknęło „${l}”`);
+      assert((await zip.file('word/headerShz.xml').async('string')).includes('Promyk')); assert(/NUMPAGES/.test(await zip.file('word/footerShz.xml').async('string')));
+      const xml = await zip.file('word/document.xml').async('string'); assert.strictEqual((xml.match(/w:headerReference/g) || []).length, 1); assert(xml.includes('<w:titlePg/>'));
+      const rels = await zip.file('word/_rels/document.xml.rels').async('string'); for (const m of rels.matchAll(/Target="((?:header|footer)[^"]*)"/g)) assert(zip.file('word/' + m[1]), m[1]);
+      assert(new RegExp(role === 'psycholog' ? 'Psycholog' : 'Pracownia gospodarstwa domowego').test((await DOCX.toHtml(pkg)).body));
+    }
+    const off = settings(); off.template.skeleton = false; assert.strictEqual(SKEL.skeletonFor(off, WORKSHOPS, 'psycholog'), null);
+  });
+  await t('Jednolity wygląd: dopisek ze starego nagłówka druku („Załącznik nr 3”) nie ginie', async () => {
+    const pkg = await DOCX.load(await DOCX.build([{ k: 'p', text: 'KARTA', align: 'center', bold: true }, { k: 'p', text: 'Treść' }]));
+    pkg.parts.unshift({ name: 'word/header1.xml', tree: XML.parse('<w:hdr><w:p><w:r><w:t>Załącznik nr 3 do Regulaminu</w:t></w:r></w:p><w:p><w:r><w:t>Strona 1 z 2</w:t></w:r></w:p></w:hdr>') }); DOCX.index(pkg);
+    await SKEL.applyPkg(pkg, SKEL.skeletonFor(settings(), WORKSHOPS, 'logopeda'));
+    const body = READ.textOf((await DOCX.structure(await DOCX.load(await DOCX.save(pkg)))).find((p) => p.part === 'body').blocks);
+    assert(body.includes('Załącznik nr 3 do Regulaminu') && !body.includes('Strona 1'));
+  });
+  await t('Zestaw: rola widzi swoje szablony, własny dokument terapeuty ma pierwszeństwo', () => {
+    const own = [{ id: 's1', name: 'Moja ocena', role: 'gospodarstwo', scope: 'participant', replaces: 'half' }, { id: 's2', name: 'Karta BHP', role: 'gospodarstwo', scope: 'group', replaces: '' }, { id: 's3', name: 'Cudzy', role: 'psycholog', scope: 'participant', replaces: 'half' }];
+    const c = KIT.catalog('gospodarstwo', own); const half = c.find((x) => x.id === 'half');
+    assert.strictEqual(half.own, 's1'); assert(c.some((x) => x.id === 'own:s2') && !c.some((x) => /s3/.test(x.id) || x.id === 'tpl:psych-ocena'));
+    assert(KIT.kitOf(DEFAULT_SETTINGS, 'gospodarstwo').items.every((id) => c.some((x) => x.id === id)));
+    for (const x of c) { const p = KIT.periodOf(x, KIT.defaultDate(x, '2026-12-28')); assert(p.from <= p.to, x.id); }
+    assert.deepStrictEqual(KIT.periodOf(half, '2026-12-28'), { from: '2026-07-01', to: '2026-12-31' });
+  });
+  await t('Zestaw: zmiany szablonu – tytuł, ukryty i nazwany rozdział, własny punkt przed podpisem, ciągła numeracja', () => {
+    const b = (kind, text) => ({ kind, runs: [{ text }] }); const txt = (m) => m.blocks.map((x) => x.runs[0].text);
+    const model = { blocks: [b('title', 'OCENA'), b('heading', '1. Cele'), b('body', 'a'), b('heading', '2. Opis'), b('body', 'b'), b('heading', '3. Wnioski'), b('body', 'c'), b('sign', '……')], format: {} };
+    const out = KIT.applyCustom(model, { title: 'MOJA OCENA', sections: { opis: { hide: true }, wnioski: { label: 'Co dalej' } }, extra: [{ heading: 'Uwagi opiekuna', text: 'x' }] });
+    assert.deepStrictEqual(txt(out), ['MOJA OCENA', '1. Cele', 'a', '2. Co dalej', 'c', '3. Uwagi opiekuna', 'x', '……']);
+  });
+  await t('Rubryka „Umiejętność – Ocena” w druku wypełnia się z dziennika, braki są wypisane', () => {
+    const w = JSON.parse(JSON.stringify(WORKSHOPS)); const sk = w.find((x) => x.general).areas.flatMap((a) => a.skills).find((x) => x.name === 'Współpraca w grupie');
+    const tpl = { fields: [{ id: 'f1', label: 'Współpraca w grupie – Ocena', type: 'text', source: '' }, { id: 'f2', label: 'Lot na Księżyc – Ocena', type: 'text', source: '' }, { id: 'f3', label: 'Współpraca w grupie – Uwagi', type: 'text', source: '' }] };
+    const person = { id: 'p1', firstName: 'Jan', lastName: 'Kot', gender: 'm', birthDate: '1990-01-01', workshopId: 'gospodarstwo', disability: { degree: 'lekki', codes: [] } }; const doc = { type: 'own', date: '2026-12-28', from: '2026-07-01', to: '2026-12-31', role: 'gospodarstwo', data: {} };
+    const marks = [{ participantId: 'p1', skillId: sk.id, date: '2026-10-01', level: 2 }, { participantId: 'p1', skillId: sk.id, date: '2026-12-01', level: 3 }, { participantId: 'p1', skillId: sk.id, date: '2027-01-05', level: 4 }];
+    OWN.refresh(doc, tpl, { person, settings: settings(), workshops: w, marks, group: [] });
+    assert.strictEqual(doc.data.f1.text, '3');
+    assert.deepStrictEqual(KIT.missingFor(doc, { person, template: tpl, settings: settings(), workshops: w, marks }), ['Lot na Księżyc – Ocena']);
   });
 };

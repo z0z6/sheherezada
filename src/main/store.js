@@ -93,6 +93,7 @@ const THEMES = [
 
 const DEFAULT_SETTINGS = {
   profile: { name: '', title: 'terapeuta zajęciowy', institution: '', city: '' },
+  kits: {}, // zestawy dokumentów ról (kit.js): { [rola]: { items, custom } }
   role: '', // rola użytkownika = id profilu (psycholog, logopeda, multimedialna, gospodarstwo, artystyczna, ogrodnicza)
   shell: { cover: true, hints: true },
   ai: {
@@ -116,6 +117,7 @@ const DEFAULT_SETTINGS = {
       complex_a: 'KOMPLEKSOWA OCENA REALIZACJI INDYWIDUALNEGO PROGRAMU REHABILITACJI',
       iprmod: 'MODYFIKACJA INDYWIDUALNEGO PROGRAMU REHABILITACJI'
     },
+    skeleton: true, skeletonColor: true, // jednolity wygląd dokumentów (skeleton.js): wspólny nagłówek, stopka, czcionka i tabele; linia w kolorze pracowni
     header: '', // puste = nazwa i adres warsztatu z zakładki Ogólne
     council: 'kierownik warsztatu\npsycholog\nterapeuta zajęciowy\nrehabilitant', // skład rady programowej (podpisy pod oceną kompleksową)
     footnote: '',
@@ -365,6 +367,7 @@ class Store {
           if (!cur) { this.data[kind].push(x); counts[kind]++; } else if (String(x.updatedAt || '') > String(cur.updatedAt || '')) { Object.keys(cur).forEach((k) => delete cur[k]); Object.assign(cur, x); counts[kind]++; }
         }
       }
+      this.data.settings.kits = { ...((inc.settings || {}).kits || {}), ...(this.data.settings.kits || {}) };
       this.data.participants.sort((a, b) => `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`, 'pl'));
       const key = (m) => `${m.participantId}|${m.skillId}|${m.date}`;
       const have = new Set(this.data.marks.map(key));

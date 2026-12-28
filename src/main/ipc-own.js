@@ -11,6 +11,7 @@ const OWN = require('./own');
 const DOC = require('./documents');
 const X = require('./text');
 const { parsePeopleFile } = require('./import');
+const SKEL = require('./skeleton');
 
 const MAX_FILE = 80 * 1024 * 1024;
 const toBuffer = (d) => { const b = Buffer.isBuffer(d) ? d : ArrayBuffer.isView(d) ? Buffer.from(d.buffer, d.byteOffset, d.byteLength) : Buffer.from(d || []); if (b.length > MAX_FILE) throw new Error('Plik jest za duży (limit 80 MB).'); return b; };
@@ -98,7 +99,7 @@ module.exports = function register({ handle, store, uid, dataDir, visibleTo, gro
     const t = tplOf(id);
     const pkg = await loadTpl(t);
     const token = keepDraft({ buffer: fs.readFileSync(fileOf(t)), person: null, templateId: id });
-    return { token, id, name: t.name, desc: t.desc, role: t.role, scope: t.scope, kind: 'docx', pictures: 0, people: 0, compared: 0, ...view(OWN.parseTemplate(await DOCX.structure(pkg), t)) };
+    return { token, id, name: t.name, desc: t.desc, role: t.role, scope: t.scope, replaces: t.replaces || '', look: t.look || 'jednolity', kind: 'docx', pictures: 0, people: 0, compared: 0, ...view(OWN.parseTemplate(await DOCX.structure(pkg), t)) };
   });
 
   const compose = async ({ token, edits, fields, tables }) => {
@@ -122,7 +123,7 @@ module.exports = function register({ handle, store, uid, dataDir, visibleTo, gro
   handle('own:preview', async (payload) => {
     const { pkg, fields } = await compose(payload);
     OWN.fill(pkg, { fields }, Object.fromEntries(fields.map((f) => [f.id, f.type === 'table' ? { rows: [f.cols.map((c) => `[${c.label}]`), f.cols.map((c) => `[${c.label}]`)] } : f.type === 'check' ? { on: false } : { text: f.blank ? '' : `[${f.label}]` }])));
-    return htmlPreview(pkg);
+    return htmlPreview(payload.look === 'druk' ? pkg : await SKEL.applyPkg(pkg, skel(payload.role || store.settings.role, payload.name)));
   });
   // force = użytkownik potwierdził, że wskazane fragmenty mają zostać w szablonie
   handle('own:save', async (payload) => {
@@ -138,7 +139,9 @@ module.exports = function register({ handle, store, uid, dataDir, visibleTo, gro
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, file), await DOCX.save(pkg, { template: true }), { mode: 0o600 });
     const old = cur && cur.file;
-    const t = store.put('templates', { ...(cur || {}), id, name, desc: String(payload.desc || '').trim(), role: payload.role || '', scope: payload.scope === 'group' ? 'group' : 'participant', fields, tables, file });
+    const t = store.put('templates', { ...(cur || {}), id, name, desc: String(payload.desc || '').trim(), role: payload.role || '', scope: payload.scope === 'group' ? 'group' : 'participant', replaces: String(payload.replaces || ''), look: payload.look === 'druk' ? 'druk' : 'jednolity', fields, tables, file });
+    // jedna pozycja zestawu = jeden własny dokument
+    if (t.replaces) for (const o of store.list('templates')) if (o.id !== t.id && o.replaces === t.replaces && (o.role || '') === (t.role || '')) { o.replaces = ''; store.put('templates', o); }
     if (old && old !== file) { try { fs.unlinkSync(path.join(dir, path.basename(old))); } catch (_) { /* brak */ } }
     drafts.delete(payload.token);
     return { template: t };
@@ -152,12 +155,26 @@ module.exports = function register({ handle, store, uid, dataDir, visibleTo, gro
     return true;
   });
   handle('own:export', async (id) => { const t = tplOf(id); const pkg = await loadTpl(t); return exportFile(`Szablon – ${X.safeFile(t.name)}`, 'docx', () => DOCX.save(OWN.readable(pkg, t))); });
+  handle('own:replaces', (id, slot) => { const t = tplOf(id); t.replaces = String(slot || ''); return store.put('templates', t); });
+  handle('own:look', (id, look) => { const t = tplOf(id); t.look = look === 'druk' ? 'druk' : 'jednolity'; return store.put('templates', t); });
+  // sama zamiana na Word: skan, zdjęcie, PDF, .doc, .odt, .rtf → .docx w jednolitym wyglądzie (treść bez zmian)
+  handle('own:convert', async ({ name, data, blocks, landscape, look }) => {
+    const src = data ? await READ.readDocument(name, toBuffer(data)) : { kind: 'skan', blocks: okBlocks(blocks) };
+    if (!src.blocks.some((b) => b.k === 't' || (b.text || '').trim())) throw new Error('W dokumencie nie ma tekstu do odczytania.');
+    const pkg = await DOCX.load(src.kind === 'docx' ? toBuffer(data) : await DOCX.build(src.blocks, { landscape: !!landscape }));
+    const title = String(name).replace(/\.[^.]+$/, '');
+    if (look !== 'druk') await SKEL.applyPkg(pkg, skel(store.settings.role, title));
+    return exportFile(X.safeFile(`${title} – Word`), 'docx', () => DOCX.save(pkg));
+  });
   handle('own:cancel', (token) => drafts.delete(token));
 
   // ───────────── dokumenty z własnych szablonów ─────────────
   const ctxOf = (a) => ({ person: a.participantId ? store.get('participants', a.participantId) : null, group: (a.groupIds || []).map((id) => store.get('participants', id)).filter(Boolean), settings: store.settings, workshops: store.workshops, marks: store.data.marks });
   async function htmlPreview(pkg) { const r = await DOCX.toHtml(pkg); return { html: r.body, format: { landscape: r.landscape, size: 11, marginCm: Math.min(2.5, parseFloat(r.page.margin) || 2) }, fontCss: r.fontCss }; }
-  const filled = async (a) => { const t = tplOf(a.templateId); return OWN.fill(await loadTpl(t), t, a.data); };
+  const skel = (role, title) => SKEL.skeletonFor(store.settings, store.workshops, role, { title });
+  // wypełnienie, a na końcu wspólny wygląd warsztatu (chyba że szablon ma zostać dokładnie jak w druku)
+  const filled = async (a) => { const t = tplOf(a.templateId); const pkg = OWN.fill(await loadTpl(t), t, a.data); return t.look === 'druk' ? pkg : SKEL.applyPkg(pkg, skel(a.role || store.settings.role, t.name)); };
+  const buffer = async (a, format) => { const pkg = await filled(a); return format === 'pdf' ? htmlToPdf(DOCX.htmlPage(await DOCX.toHtml(pkg), docTitle(a)), pkg.skeleton && SKEL.footerHtml(pkg.skeleton)) : DOCX.save(pkg); };
   const docTitle = (a) => { const t = store.get('templates', a.templateId); const p = a.participantId && store.get('participants', a.participantId); return [t ? t.name : 'Dokument', p ? X.fullName(p) : 'grupa', X.fmtDate(a.date, false)].filter(Boolean).join(' – '); };
 
   return {
@@ -166,13 +183,18 @@ module.exports = function register({ handle, store, uid, dataDir, visibleTo, gro
       if (t.scope === 'participant' && !store.get('participants', participantId)) throw new Error('Wybierz uczestnika.');
       const day = date || X.today(); const r = role || store.settings.role || '';
       const a = { id: uid(), type: 'own', templateId, participantId: t.scope === 'participant' ? participantId : null, groupIds: t.scope === 'group' ? groupOf(r).map((p) => p.id) : [], role: r, date: day, from: from || day, to: to || day, data: {}, notes: '' };
-      return OWN.refresh(a, t, ctxOf(a));
+      OWN.refresh(a, t, ctxOf(a));
+      // to, czego nie ma w karcie ani w ocenach, przechodzi z poprzedniego dokumentu tej osoby – z oznaczeniem „sprawdź”
+      const prev = store.list('assessments').filter((x) => x.type === 'own' && x.templateId === templateId && (x.participantId || null) === a.participantId).sort((x, y) => String(y.date).localeCompare(String(x.date)))[0];
+      if (prev) for (const f of t.fields) { if ((a.data[f.id] || {}).mark) continue; const v = (prev.data || {})[f.id]; if (['text', 'long'].includes(f.type) && !f.source && v && String(v.text || '').trim()) a.data[f.id] = { text: v.text, auto: false, carried: true }; }
+      return a;
     },
     refresh: (a) => OWN.refresh(a, tplOf(a.templateId), ctxOf(a)),
     template: (a) => store.get('templates', a.templateId),
     title: docTitle,
     preview: async (a) => htmlPreview(await filled(a)),
-    export: async (a, format) => { const title = docTitle(a); return exportFile(X.safeFile(title), format, async () => { const pkg = await filled(a); return format === 'pdf' ? htmlToPdf(DOCX.htmlPage(await DOCX.toHtml(pkg), title)) : DOCX.save(pkg); }); },
+    render: async (a, format) => ({ name: docTitle(a), buffer: await buffer(a, format) }),
+    export: (a, format) => exportFile(X.safeFile(docTitle(a)), format, () => buffer(a, format)),
     // pliki szablonów w zaszyfrowanym pliku z danymi (.shz)
     readFiles() { const out = {}; for (const t of store.list('templates')) { try { out[path.basename(t.file)] = fs.readFileSync(fileOf(t)).toString('base64'); } catch (_) { /* brak pliku */ } } return out; },
     writeFiles(files) { let n = 0; for (const [f, b64] of Object.entries(files || {})) { if (path.basename(f) !== f || !/^[\w-]+\.docx$/.test(f)) continue; fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, f), Buffer.from(String(b64), 'base64'), { mode: 0o600 }); n++; } return n; }

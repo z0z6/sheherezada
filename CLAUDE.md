@@ -26,6 +26,14 @@
   - Pliki szablonów: `<dane>/szablony/*.docx`, przenoszone w `.shz` (`payload.templates`). Usunięcie szablonu z dokumentami = `archived`.
   - `layout.js`: rectify (kartka na zdjęciu) → skew → linie → OCR obrazu bez linii i kratek → tabele. Zmieniasz progi – sprawdź na `test/fixtures/ocena-zdjecie.jpg` i własnych skanach.
   - `test/fixtures` – tylko zmyślone osoby. W e2e pliki przez `SHZ_TEST_DIR` (`window.__testFiles`).
+- Zestaw i komplet (`kit.js`, `ipc-kit.js`, `renderer/kit.js`):
+  - `settings.kits[rola] = { items, custom }`; pozycje: `plan-month`, `plan-year`, `half`, `year`, `iprmod`, `complex`, `tpl:<id>`, `own:<id>`. Zapis tylko przez `kit:save` / `kit:custom` (scalanie w `updateSettings` nie usuwa kluczy).
+  - Własny szablon z `replaces = <id pozycji>` ma pierwszeństwo wszędzie (`KIT.catalog`, w oknie `kitOwnFor` w `newPlanSheet`/`newAssessSheet`/`newTemplateSheet`).
+  - `applyCustom()` działa na modelu dokumentu (tytuł, rozdziały po `keyOf(nagłówek)`, dopiski przed podpisem). Nowy dokument bez `heading` nie będzie miał rozdziałów do zmiany.
+  - `kit:run` nie tworzy drugiego dokumentu za ten sam okres – odświeża teksty automatyczne. `missingFor()` – braki.
+  - Tworzenie dokumentów: `createPlan` / `createAssessment` / `refreshDoc` w `main.js` (wspólne dla kafelków i kompletu; `save = false` = przykład).
+- Szkielet wizualny (`skeleton.js`): `applyModel()` (render.js) i `applyPkg()` (własne .docx) – nakładane przy podglądzie i zapisie, plik szablonu zostaje oryginalny. Nie może zmieniać treści (test). Właściwości Worda wstawiaj przez `put()` – kolejność ma znaczenie. `template.look = 'druk'` wyłącza szkielet.
+- Interfejs ma być prosty: ekran główny = trzy kroki, reszta w „Wszystkie zadania”. Nie dokładaj nowych kafelków na wierzch.
 - Wygląd: karmin ze złotem tylko na okładce i kafelkach (`body.mode-home` nadpisuje zmienne; pasek górny w `body.mode-work` używa zmiennych motywu). Obszar roboczy: motywy Djina – `settings.ui.theme` (system/light/dark → `html[data-theme]` i `nativeTheme.themeSource`) i `settings.ui.accent` (fiolet domyślnie, klasyczny, morski, zielony, pomarancz, malina → `html[data-accent]`, bez `color-mix`). Okładka: obraz `src/renderer/assets/okladka.jpg` (Księżniczka Sheherezada z lampą; tekst na niebie po prawej, `#cover.photo`), baner kafelków `baner.jpg`; zapas SVG `princess()` w `scene.js`. Ikona = twarz z okładki (`scripts/make-icon.py`, Pillow). Kolumny kafelków: plany – szafir, oceny okresowe – szmaragd, kompleksowa – bursztyn, wzory – karmin.
 - Powłoka: `src/renderer/shell.js`, `shell.css`, `scene.js` (SVG: zapasowa okładka, godło w pasku).
   - `shell.js` ładuje się po `app.js`. `init()` startuje na `DOMContentLoaded`.

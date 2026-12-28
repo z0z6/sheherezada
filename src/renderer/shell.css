@@ -178,3 +178,28 @@ body.mode-work .tb-ai:hover { background: var(--bg-3); color: var(--text); }
 body.mode-work .wbtn { color: var(--text-2); }
 body.mode-work .wbtn:hover { background: var(--bg-3); color: var(--text); }
 body.mode-work .wbtn.close:hover { background: #e81123; color: #fff; }
+
+/* ─────────── trzy kroki na ekranie głównym ─────────── */
+.step-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.sh-hero { margin-bottom: 22px; }
+.step-card { display: flex; align-items: center; gap: 16px; min-height: 148px; padding: 20px; border-radius: 20px; background: #fff; border: 1px solid rgba(120, 50, 30, .14); box-shadow: 0 10px 26px rgba(120, 30, 20, .08); text-align: left; font: inherit; color: var(--ink); cursor: pointer; transition: transform .18s, box-shadow .18s, border-color .18s; }
+.step-card:hover { transform: translateY(-2px); border-color: #a3172f; box-shadow: 0 14px 32px rgba(120, 30, 20, .15); }
+.step-card:focus-visible, .all-tasks summary:focus-visible { outline: 3px solid #a3172f; outline-offset: 2px; }
+.step-no { width: 44px; height: 44px; border-radius: 50%; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; font-family: var(--display); font-weight: 700; font-size: 20px; color: #a3172f; background: #f8ece4; }
+.step-card.ok .step-no { background: #e2f2e7; color: #14602c; }
+.step-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.step-txt b { font-size: 18px; font-weight: 700; }
+.step-txt small { font-size: 13px; line-height: 1.4; color: var(--ink-2); }
+.step-st { font-size: 12.5px; font-weight: 650; color: #7a0f22; }
+.step-card.ok .step-st { color: #14602c; }
+.step-card .tile-go { color: #a3172f; }
+.step-card.main { background: linear-gradient(160deg, #b01c36, #7a0f22); border-color: #7a0f22; color: #fff; }
+.step-card.main .step-no { background: #ffe7a3; color: #7a0f22; }
+.step-card.main .step-txt small, .step-card.main .tile-go { color: #ffeef0; }
+.step-card.main .step-st { color: #ffe7a3; }
+.all-tasks { margin-top: 20px; }
+.all-tasks summary { display: flex; align-items: center; gap: 9px; width: fit-content; padding: 9px 16px; border-radius: 999px; background: #fff; border: 1px solid rgba(120, 50, 30, .16); font-size: 13.5px; font-weight: 600; color: var(--ink); cursor: pointer; list-style: none; }
+.all-tasks summary::-webkit-details-marker { display: none; }
+.all-tasks summary:hover { border-color: #a3172f; }
+.all-tasks .groups { margin-top: 48px; }
+@media (max-width: 1100px) { .step-cards { grid-template-columns: 1fr; } .step-card { min-height: 0; } }

@@ -394,7 +394,7 @@ async function toHtml(pkg) {
   const visible = (p) => p && (paraTextAll(p.tree).trim() || all(p.tree, 'w:drawing').length || all(p.tree, 'w:pict').length);
   // nagłówek i stopka: pierwsze niepuste, wskazane w sekcji (na początku i na końcu dokumentu)
   const headers = pkg.parts.filter((p) => /header/.test(p.name)).filter(visible), footers = pkg.parts.filter((p) => /footer/.test(p.name)).filter(visible);
-  const body = [headers[0] ? `<div class="own-head" style="margin-bottom:10pt">${flow(headers[0].tree, media[headers[0].name])}</div>` : '', flow(docPart.tree, media[docPart.name]), footers[0] ? `<div class="own-foot" style="margin-top:14pt">${flow(footers[0].tree, media[footers[0].name])}</div>` : ''].join('');
+  const body = [headers[0] ? `<div class="own-head" style="margin-bottom:10pt">${flow(headers[0].tree, media[headers[0].name])}</div>` : '', flow(docPart.tree, media[docPart.name]), footers[0] && !pkg.skeleton ? `<div class="own-foot" style="margin-top:14pt">${flow(footers[0].tree, media[footers[0].name])}</div>` : ''].join('');
   const font = styles.r.font || (styles.def && styles.map[styles.def] && styles.map[styles.def].r.font) || Object.keys(usedFonts)[0] || 'Times New Roman';
   const page = { w: w / 567, h: ht / 567, margin: ['top', 'right', 'bottom', 'left'].map(mm).join(' ') };
   return { body, page, landscape: w > ht, fontCss: fontCss(font) };
