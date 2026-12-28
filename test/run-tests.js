@@ -310,7 +310,7 @@ function freshStore() { return new Store(fs.mkdtempSync(path.join(os.tmpdir(), '
     const clone = (x) => JSON.parse(JSON.stringify(x));
     const ws = clone(WORKSHOPS); ws.find((x) => x.id === 'psycholog').schedule = clone(OLD_SCHEDULES.psycholog); ws.find((x) => x.id === 'logopeda').schedule = [{ start: '09:00', end: '12:00', kind: 'activity', label: 'Moje' }];
     const a = migrate({ version: 2, settings: { ...clone(store.settings), ai: { provider: 'none' }, schedule: clone(old) }, workshops: ws });
-    assert.strictEqual(a.version, 3);
+    assert.strictEqual(a.version, 4);
     assert.strictEqual(a.settings.schedule[3].start + '–' + a.settings.schedule[3].end, '10:30–10:45');
     assert.strictEqual(a.workshops.find((x) => x.id === 'psycholog').schedule[2].start, '10:30');
     assert.strictEqual(a.workshops.find((x) => x.id === 'logopeda').schedule[0].label, 'Moje');
@@ -596,7 +596,7 @@ function freshStore() { return new Store(fs.mkdtempSync(path.join(os.tmpdir(), '
     fs.writeFileSync(path.join(dir, 'wtzhelper-dane.json'), JSON.stringify({ version: 1, settings: { stances: oldSt, template: { monthDetail: true } }, workshops: [oldGen, oldOgr, { id: 'stolarska', name: 'Pracownia stolarska', areas: [], activities: [] }], participants: [{ id: 'x', firstName: 'A', lastName: 'B' }], plans: [], marks: [], assessments: [] }));
     const st = new Store(dir);
     assert(fs.existsSync(path.join(dir, 'sheherezada-dane.json')) && !fs.existsSync(path.join(dir, 'wtzhelper-dane.json')));
-    assert.strictEqual(st.data.version, 3);
+    assert.strictEqual(st.data.version, 4);
     assert.strictEqual(st.list('participants').length, 1);
     const ids = st.workshops.map((w) => w.id);
     for (const id of ['psycholog', 'logopeda', 'multimedialna', 'artystyczna', 'gospodarstwo', 'ogrodnicza', 'stolarska']) assert(ids.includes(id), id);
@@ -932,6 +932,8 @@ esac`);
     const off = new P.LocalProvider({ ai: { ...aiBase(), local: { url: 'http://127.0.0.1:9', model: 'm' } } });
     await assert.rejects(() => off.run({ system: 'S', prompt: 'p' }), /nie jest uruchomiony/);
   });
+
+  await require('./own-tests')(t);
 
   console.log(`\n${passed} testów zakończonych powodzeniem. Próbki DOCX: ${store.dir}`);
 })();

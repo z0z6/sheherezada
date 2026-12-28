@@ -12,7 +12,7 @@ const localAdapt = (d) => { const out = []; for (const c of (d && d.codes) || []
 
 function newDocState(pid) { return { stage: 'pick', type: 'orzeczenie', participantId: pid || '', pages: [], loading: false, progress: null, text: '', parsed: null, personal: {}, disability: null, anonText: '', hits: 0, leaks: [], manualAnon: false, overwrite: false, pickLevels: {}, pickGoals: {}, date: '' }; }
 
-const docFileInput = UI.h('input', { type: 'file', accept: 'image/*,application/pdf', multiple: true, style: { display: 'none' } });
+const docFileInput = UI.h('input', { type: 'file', accept: 'image/*,application/pdf,.docx,.docm,.doc,.odt,.rtf,.txt', multiple: true, style: { display: 'none' } });
 document.body.append(docFileInput);
 docFileInput.addEventListener('change', () => { addDocFiles([...docFileInput.files]); docFileInput.value = ''; });
 // Ctrl+V ze zrzutem ekranu w widoku dokumentów
@@ -29,6 +29,13 @@ async function addDocFiles(files) {
   if (!files.length) return;
   if (!state.doc || state.doc.stage !== 'pick') state.doc = newDocState(state.doc && state.doc.participantId);
   const D = state.doc;
+  // plik Word / LibreOffice / RTF: tekst bez OCR, od razu do sprawdzenia
+  const word = files.find((f) => /\.(docx|docm|dotx|doc|odt|rtf|txt)$/i.test(f.name));
+  if (word) {
+    D.loading = true; render();
+    try { const r = await api.intakeFile({ name: word.name, data: new Uint8Array(await word.arrayBuffer()) }); D.loading = false; if (r.text.trim().length < 40) throw new Error(`${word.name}: w pliku prawie nie ma tekstu. Jeśli to wklejony skan, użyj „Dodaj z dokumentów”.`); D.fileName = word.name; if (['orzeczenie', 'ocena', 'ipr'].includes(r.type)) D.type = r.type; await toReview(r.text); } catch (e) { D.loading = false; errToast(e); render(); }
+    return;
+  }
   D.loading = true; render();
   for (const f of files) {
     try {
@@ -107,8 +114,8 @@ function viewDocs() {
   const typeSeg = segmented(Object.entries(state.info.docTypes).map(([value, label]) => ({ value, label: label.replace(/ \(.*\)$/, '').replace('Orzeczenie o stopniu niepełnosprawności', 'Orzeczenie').replace('Indywidualny program rehabilitacji', 'IPR').replace('Poprzednia ocena / arkusz ocen', 'Arkusz ocen').replace('Inny dokument', 'Inny') })), D.type, (v) => { D.type = v; });
   const dz = h('div', { class: 'dropzone', onclick: () => docFileInput.click() },
     h('div', { class: 'dz-ic', html: icon('scan', 30) }),
-    h('h2', null, 'Upuść tutaj zdjęcia, zrzuty ekranu lub PDF-y'),
-    h('p', { class: 'muted' }, 'Orzeczenie o stopniu niepełnosprawności, poprzednie arkusze ocen, IPR, opinie. JPG, PNG, WEBP lub PDF. Zrzut ekranu wkleisz skrótem Ctrl+V.'),
+    h('h2', null, 'Upuść tutaj dokument: Word, PDF, zdjęcie lub zrzut ekranu'),
+    h('p', { class: 'muted' }, 'Orzeczenie o stopniu niepełnosprawności, poprzednie arkusze ocen, IPR, opinie. Word, JPG, PNG, WEBP lub PDF. Zrzut ekranu wkleisz skrótem Ctrl+V.'),
     h('div', { class: 'dz-actions' },
       h('button', { class: 'btn primary', onclick: (e) => { e.stopPropagation(); docFileInput.click(); } }, iconEl('upload', 15), 'Wybierz pliki'),
       h('button', { class: 'btn', onclick: (e) => { e.stopPropagation(); pasteScreenshot(); } }, iconEl('photo', 15), 'Wklej zrzut ekranu'),
@@ -228,7 +235,7 @@ function viewDocReview() {
     if (analyze && D.leaks.length) { UI.toast('Tekst dla AI nadal zawiera dane osobowe – popraw go przed analizą.', 'error', 7000); return; }
     try {
       const scans = D.pages.map((p) => OCR.toJpeg(p.canvas, 1800, 0.85).split(',')[1]);
-      const r = await api.docSave({ participantId: D.participantId || null, personal: P, disability: dis && (dis.degree || (dis.codes || []).length || dis.number) ? dis : null, doc: { type: D.type, name: D.pages[0] ? D.pages[0].name : state.info.docTypes[D.type], date: D.date, text: D.text, anonText: D.anonText }, scans, overwrite: D.overwrite });
+      const r = await api.docSave({ participantId: D.participantId || null, personal: P, disability: dis && (dis.degree || (dis.codes || []).length || dis.number) ? dis : null, doc: { type: D.type, name: D.fileName || (D.pages[0] ? D.pages[0].name : state.info.docTypes[D.type]), date: D.date, text: D.text, anonText: D.anonText }, scans, overwrite: D.overwrite });
       const pid = r.participant.id;
       const marks = lv.filter((l) => D.pickLevels[l.skillId]).map((l) => ({ skillId: l.skillId, level: l.level }));
       const goals = D.parsed.goals.filter((g, i) => D.pickGoals[i]);
@@ -311,6 +318,7 @@ function participantDisabilitySection(d) {
       field('Data wydania', h('input', { class: 'input full', type: 'date', value: dis.issued || '', onchange: (e) => { dis.issued = e.target.value; } })),
       field('Ważne do', h('input', { class: 'input full', value: dis.validUntil || '', placeholder: 'na stałe / data', onchange: (e) => { dis.validUntil = e.target.value.trim(); } }))),
     field('Symbole przyczyny niepełnosprawności', codesToggles(dis, () => {})),
+    field('Rodzaj niepełnosprawności – opis z dokumentu (opcjonalnie)', h('input', { class: 'input full', value: dis.notes || '', oninput: (e) => { dis.notes = e.target.value; } })),
     field('Dostosowania form i metod pracy', h('div', null, ta,
       h('button', { class: 'btn plain sm', onclick: () => { const add = localAdapt(dis).filter((x) => !d.adaptations.includes(x)); d.adaptations.push(...add); ta.value = d.adaptations.join('\n'); ta.dispatchEvent(new Event('input')); UI.toast(add.length ? `Dodano ${add.length} z bazy wiedzy` : 'Brak nowych dostosowań dla wybranego stopnia i symboli', 'info', 2500); } }, iconEl('plus', 12), 'Uzupełnij z bazy wiedzy (wg stopnia i symboli)'))));
 }

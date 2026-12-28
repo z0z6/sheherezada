@@ -85,9 +85,15 @@ async function renderDocx(model, meta = {}) {
   const m = cm(f.marginCm);
   const pageW = f.landscape ? 16838 : 11906, pageH = f.landscape ? 11906 : 16838;
   const usable = pageW - 2 * m;
+  const body = `${model.blocks.map((b) => (b.kind === 'table' ? tableXml(b, f, usable) : b.kind === 'pagebreak' ? '<w:p><w:r><w:br w:type="page"/></w:r></w:p>' : paraXml(b, f))).join('')}<w:sectPr><w:pgSz w:w="${pageW}" w:h="${pageH}"${f.landscape ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${m}" w:right="${m}" w:bottom="${m}" w:left="${m}" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>`;
+  return packDocx(body, f, meta);
+}
+
+// Paczka .docx z gotowej treści <w:body> (używana też przez docx.js przy szablonach ze skanów).
+async function packDocx(body, f, meta = {}) {
   const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
   const document = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document ${NS}><w:body>${model.blocks.map((b) => (b.kind === 'table' ? tableXml(b, f, usable) : b.kind === 'pagebreak' ? '<w:p><w:r><w:br w:type="page"/></w:r></w:p>' : paraXml(b, f))).join('')}<w:sectPr><w:pgSz w:w="${pageW}" w:h="${pageH}"${f.landscape ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${m}" w:right="${m}" w:bottom="${m}" w:left="${m}" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+<w:document ${NS}><w:body>${body}</w:body></w:document>`;
   const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles ${NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${esc(f.font)}" w:hAnsi="${esc(f.font)}" w:cs="${esc(f.font)}" w:eastAsia="${esc(f.font)}"/><w:sz w:val="${f.size * 2}"/><w:szCs w:val="${f.size * 2}"/><w:lang w:val="pl-PL" w:eastAsia="pl-PL"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normalny"><w:name w:val="Normal"/><w:qFormat/></w:style></w:styles>`;
   const settings = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -160,4 +166,4 @@ function tableHtml(b, f) {
 const blockHtml = (b, f) => (b.kind === 'table' ? tableHtml(b, f) : b.kind === 'pagebreak' ? '<div class="k-pagebreak" style="break-after:page;height:0"></div><hr class="k-pagebreak-screen" style="border:0;border-top:1px dashed #bbb;margin:18pt 0">' : paraHtml(b, f));
 const renderBody = (model) => model.blocks.map((b) => blockHtml(b, model.format)).join('\n');
 
-module.exports = { renderDocx, renderHtml, renderBody, paraStyle, FONT_FALLBACK };
+module.exports = { renderDocx, packDocx, renderHtml, renderBody, paraStyle, FONT_FALLBACK };

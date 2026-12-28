@@ -29,6 +29,8 @@ function fieldFor(header) {
   if (/pesel/.test(h)) return 'pesel';
   if (/data ur|urodzon|^data i miejsce urodzenia$/.test(h)) return 'birthDate';
   if (/^plec$/.test(h)) return 'gender';
+  if (/^(orzeczony )?stopien( niepelnosprawnosci)?$|^(orzeczenie|stopien) o? ?(stopniu )?niepelnosprawnosci$/.test(h)) return 'degree';
+  if (/^(symbol|symbole|kod|kody)( przyczyny| niepelnosprawnosci| schorzenia)*$|^(rodzaj|przyczyna)( niepelnosprawnosci| schorzenia)$|^rozpoznanie$/.test(h)) return 'kind';
   if (/^(oddzial|klasa|oddzial klasa|klasa oddzial|symbol oddzialu|nazwa oddzialu)$/.test(h)) return 'klass';
   if (/zameld|korespond/.test(h)) return null;
   if (/^(adres|adres zamieszkania|miejsce zamieszkania|adres ucznia)$/.test(h)) return 'address';
@@ -85,7 +87,7 @@ function toPerson(pairs) {
   let lastName = f.lastName || '';
   if (!lastName && f.lastFirst) { const parts = f.lastFirst.replace(',', ' ').split(/\s+/); lastName = parts[0]; firstName = firstName || parts[1] || ''; }
   if (!lastName && f.firstLast) { const parts = f.firstLast.split(/\s+/); firstName = firstName || parts[0]; lastName = parts.slice(1).join(' '); }
-  if (!lastName || !firstName) return null;
+  if (!lastName || !firstName || !/\p{L}/u.test(lastName) || !/\p{L}/u.test(firstName)) return null;
   const pesel = (f.pesel || '').replace(/\D/g, '');
   const fp = fromPesel(pesel);
   let gender = '';
@@ -102,13 +104,28 @@ function toPerson(pairs) {
     const line2 = [f.zip, f.street ? city : (f.post && f.post !== city ? f.post : city)].filter(Boolean).join(' ');
     address = [line1, line2].filter(Boolean).join(', ');
   }
-  return {
+  const person = {
     id: crypto.randomUUID(),
     firstName: titleCase(firstName), lastName: titleCase(lastName), gender,
     birthDate: parseDate(f.birthDate) || fp.birthDate || '',
     pesel: pesel.length === 11 ? pesel : '',
     address: titleCase(address), klass: titleCase(f.klass)
   };
+  const dis = disabilityFrom(f.degree, f.kind);
+  if (dis) person.disability = dis;
+  return person;
+}
+
+// kolumny „stopień” i „symbol / rodzaj niepełnosprawności”
+function disabilityFrom(degree, kind) {
+  if (!degree && !kind) return null;
+  const { CODES, emptyDisability } = require('./documents');
+  const d = emptyDisability();
+  const m = /(znaczn|umiarkowan|lekk)/.exec(norm(`${degree || ''}`));
+  if (m) d.degree = { znaczn: 'znaczny', umiarkowan: 'umiarkowany', lekk: 'lekki' }[m[1]];
+  for (const x of `${kind || ''} ${degree || ''}`.toUpperCase().matchAll(/(?<!\d)(0[1-9]|1[0-2])\s*[-–—]?\s*([ULPORESTMNIC])(?![\p{L}])/gu)) { const c = `${x[1]}-${x[2]}`; if (CODES[c] && !d.codes.includes(c)) d.codes.push(c); }
+  if (kind && !d.codes.length) d.notes = titleCase(kind);
+  return d.degree || d.codes.length || d.notes ? d : null;
 }
 
 // ───────────────────────────── tabele ─────────────────────────────
@@ -286,4 +303,4 @@ async function parsePeopleFile(buffer) {
   return people;
 }
 
-module.exports = { parsePeopleFile, textToPeople, tableToPeople, toPerson, fieldFor, parseDate, fromPesel, parseDelimited };
+module.exports = { decodeText, parsePeopleFile, textToPeople, tableToPeople, toPerson, fieldFor, parseDate, fromPesel, parseDelimited };

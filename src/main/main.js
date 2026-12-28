@@ -22,6 +22,8 @@ const VAULT = require('./vault');
 const { computeDeadlines } = require('./deadlines');
 const { ROLES } = require('./workshops-default');
 const { EXTRA } = require('./workshops-extra');
+const registerOwn = require('./ipc-own');
+const OWN = require('./own');
 const compat = require('./compat');
 
 const APP_NAME = 'Sheherezada';
@@ -76,6 +78,7 @@ function lockDownNetwork() {
 
 let win = null;
 let store, accounts;
+let own = null; // własne szablony (ipc-own.js)
 let pullAbort = null;
 
 const secretsFile = () => path.join(dataDir, 'klucz.bin');
@@ -176,6 +179,8 @@ async function devScreenshots(dir) {
   fs.mkdirSync(dir, { recursive: true });
   const steps = (env('STEPS') || 'start').split(',');
   await wait(1500);
+  // pliki do testów wczytywania (nazwa → base64)
+  if (env('TEST_DIR')) await win.webContents.executeJavaScript(`window.__testFiles=${JSON.stringify(Object.fromEntries(fs.readdirSync(env('TEST_DIR')).filter((f) => fs.statSync(path.join(env('TEST_DIR'), f)).isFile()).map((f) => [f, fs.readFileSync(path.join(env('TEST_DIR'), f)).toString('base64')])))}`);
   if (env('TEST_FILE')) await win.webContents.executeJavaScript(`window.__testB64=${JSON.stringify(fs.readFileSync(env('TEST_FILE')).toString('base64'))}`);
   for (const step of steps) {
     const i = step.indexOf('=');
@@ -250,8 +255,8 @@ function assessListItem(a) {
   const p = store.get('participants', a.participantId);
   const w = store.workshop(a.role);
   const all = a.type === 'tpl' && TPL.def(a.templateId) && TPL.def(a.templateId).scope === 'all';
-  const name = all ? 'Warsztat – wszystkie pracownie' : a.type === 'tpl' && !a.participantId ? `Grupa – ${w ? w.short || w.name : 'warsztat'}` : p ? X.fullName(p) : '(usunięty uczestnik)';
-  return { id: a.id, type: a.type, templateId: a.templateId || '', from: a.from, to: a.to, date: a.date, participantId: a.participantId, role: a.role || '', scope: a.scope || '', name, updatedAt: a.updatedAt };
+  const name = all ? 'Warsztat – wszystkie pracownie' : ['tpl', 'own'].includes(a.type) && !a.participantId ? `Grupa – ${w ? w.short || w.name : 'warsztat'}` : p ? X.fullName(p) : '(usunięty uczestnik)';
+  return { id: a.id, type: a.type, ownName: a.type === 'own' ? ((own.template(a) || {}).name || '(usunięty szablon)') : undefined, templateId: a.templateId || '', from: a.from, to: a.to, date: a.date, participantId: a.participantId, role: a.role || '', scope: a.scope || '', name, updatedAt: a.updatedAt };
 }
 
 // Model i tytuł dokumentu oceny albo modyfikacji IPR.
@@ -275,7 +280,7 @@ async function htmlToPdf(html) {
   }
 }
 
-async function exportModel(model, base, format, title) {
+async function exportFile(base, format, make) {
   const ext = format === 'pdf' ? 'pdf' : 'docx';
   let target;
   if (env('EXPORT_DIR')) {
@@ -294,13 +299,15 @@ async function exportModel(model, base, format, title) {
     store.data.lastExportDir = path.dirname(target);
     store.save();
   }
-  const buffer = ext === 'pdf' ? await htmlToPdf(renderHtml(model, { title })) : await renderDocx(model, { title, author: store.settings.profile.name });
+  const buffer = await make();
   try { fs.writeFileSync(target, buffer); } catch (e) {
     if (e.code === 'EBUSY' || e.code === 'EPERM') throw new Error('Nie można zapisać pliku – zamknij go w innym programie i spróbuj ponownie.');
     throw e;
   }
   return { path: target };
 }
+
+const exportModel = (model, base, format, title) => exportFile(base, format, () => (format === 'pdf' ? htmlToPdf(renderHtml(model, { title })) : renderDocx(model, { title, author: store.settings.profile.name })));
 
 const preview = (model) => ({ html: renderBody(model), format: model.format, fontCss: FONT_FALLBACK[model.format.font] || 'serif' });
 
@@ -346,7 +353,7 @@ function writeScans(scans) {
 function vaultSummary(p) {
   const d = p.data || {};
   const len = (k) => (Array.isArray(d[k]) ? d[k].length : 0);
-  return { created: p.created || '', app: p.app || '', participants: len('participants'), plans: len('plans'), assessments: len('assessments'), marks: len('marks'), workshops: len('workshops'), scans: Object.keys(p.scans || {}).length, role: (d.settings && d.settings.role) || '' };
+  return { created: p.created || '', app: p.app || '', participants: len('participants'), plans: len('plans'), assessments: len('assessments'), marks: len('marks'), workshops: len('workshops'), templates: len('templates'), scans: Object.keys(p.scans || {}).length, role: (d.settings && d.settings.role) || '' };
 }
 
 function registerVaultIpc() {
@@ -362,7 +369,7 @@ function registerVaultIpc() {
       if (save.canceled || !save.filePath) return null;
       target = save.filePath;
     }
-    const payload = { app: app.getVersion(), dataVersion: require('./store').DATA_VERSION, created: new Date().toISOString(), data: store.snapshot(), scans: readScans() };
+    const payload = { app: app.getVersion(), dataVersion: require('./store').DATA_VERSION, created: new Date().toISOString(), data: store.snapshot(), scans: readScans(), templates: own.readFiles() };
     const buf = await VAULT.seal(payload, password);
     const tmp = target + '.tmp';
     fs.writeFileSync(tmp, buf, { mode: 0o600 });
@@ -400,10 +407,47 @@ function registerVaultIpc() {
     fs.writeFileSync(backup, JSON.stringify(store.data), { mode: 0o600 });
     const counts = store.importData(v.payload.data, mode);
     counts.scans = writeScans(v.payload.scans);
+    own.writeFiles(v.payload.templates);
     vaultPending.delete(token);
     return { ...counts, backup: path.basename(backup) };
   });
   handle('vault:cancel', (token) => { vaultPending.delete(token); return true; });
+}
+
+// Do pseudonimizacji: wszyscy uczestnicy, terapeuci i prowadzący.
+const others = () => [...store.list('participants'), { name: store.settings.profile.name }, ...store.workshops.map((w) => ({ name: w.instructor }))];
+
+// Zapis dokumentu w karcie uczestnika (nowego albo istniejącego) + uzupełnienie danych. Bez overwrite – tylko puste pola.
+function attachDocument({ participantId, personal, disability, doc, scans, overwrite }) {
+  let p = participantId ? must('participants', participantId) : null;
+  if (!p) {
+    if (!personal || !personal.firstName || !personal.lastName) throw new Error('Uzupełnij imię i nazwisko uczestnika.');
+    p = { id: uid(), firstName: '', lastName: '', gender: 'm', birthDate: '', pesel: '', address: '', refStyle: 'imie', workshopId: personal.workshopId || '', admission: '', iprGoals: [], notes: '', active: true };
+  }
+  for (const k of ['firstName', 'lastName', 'gender', 'birthDate', 'pesel', 'address']) {
+    const v = personal && String(personal[k] || '').trim();
+    if (v && (overwrite || !p[k] || !participantId)) p[k] = v;
+  }
+  if (personal && personal.workshopId && (overwrite || !p.workshopId)) p.workshopId = personal.workshopId;
+  if (disability) {
+    const cur = p.disability || DOC.emptyDisability();
+    const d = { ...cur };
+    for (const k of ['degree', 'number', 'issued', 'validUntil', 'therapy', 'notes']) if (disability[k] && (overwrite || !cur[k])) d[k] = disability[k];
+    if ((disability.codes || []).length && (overwrite || !(cur.codes || []).length)) d.codes = disability.codes;
+    p.disability = d;
+    if (!(p.adaptations || []).length) p.adaptations = DOC.localAdaptations(d);
+  }
+  const docId = uid();
+  const files = [];
+  if (Array.isArray(scans) && scans.length) {
+    const dir = path.join(scansDir(), path.basename(p.id));
+    fs.mkdirSync(dir, { recursive: true });
+    scans.forEach((b64, i) => { const f = `${docId}-${i + 1}.jpg`; fs.writeFileSync(path.join(dir, f), Buffer.from(String(b64), 'base64')); files.push(f); });
+  }
+  p.documents = p.documents || [];
+  if (doc) p.documents.unshift({ id: docId, type: doc.type, name: doc.name || DOC.DOC_TYPES[doc.type], date: doc.date || '', addedAt: new Date().toISOString(), text: doc.text || '', anonText: doc.anonText != null ? doc.anonText : DOC.pseudonymize(doc.text || '', p, others()).text, scans: files, analysis: null });
+  store.put('participants', p);
+  return { participant: p, docId };
 }
 
 function handle(channel, fn) {
@@ -413,7 +457,9 @@ function handle(channel, fn) {
 }
 
 function registerIpc() {
-  handle('app:info', () => ({ name: APP_NAME, version: app.getVersion(), platform: process.platform, legacy: compat.legacy, dataDir, portable: !!portableDir,
+  own = registerOwn({ handle, store, uid, dataDir, visibleTo, groupOf, exportFile, htmlToPdf, attachDocument });
+
+  handle('app:info', () => ({ ownSources: OWN.SOURCES.map(({ id, group, label }) => ({ id, group, label })), name: APP_NAME, version: app.getVersion(), platform: process.platform, legacy: compat.legacy, dataDir, portable: !!portableDir,
     roles: ROLES, templates: EXTRA.map((w) => ({ id: w.id, name: w.name })), engagement: AS.ENGAGEMENT, cooperation: AS.COOPERATION, dzialy: AS.DZIALY, zat: AS.ZAT,
     decisions: IPR.DECISIONS, prognoses: IPR.PROGNOSES, forms: IPR.FORMS,
     templates: TPL.TEMPLATES.map((d) => ({ ...d, sections: TPL.schema(d.id) })),
@@ -630,7 +676,8 @@ function registerIpc() {
   // ── oceny okresowe i kompleksowe ──
   handle('assessments:list', () => store.list('assessments').filter((a) => visibleTo(a.role)).map(assessListItem));
   handle('assessments:get', (id) => mustSee(must('assessments', id), 'role'));
-  handle('assessments:create', ({ type, participantId, date, role, scope, templateId }) => {
+  handle('assessments:create', ({ type, participantId, date, role, scope, templateId, from, to }) => {
+    if (type === 'own') return store.put('assessments', own.create({ templateId, participantId, date, from, to, role }));
     if (type === 'tpl') {
       const d = TPL.def(templateId);
       if (!d) throw new Error('Nieznany wzór dokumentu.');
@@ -654,11 +701,11 @@ function registerIpc() {
   });
   handle('assessments:save', (a, refresh) => {
     if (!a || !a.id) throw new Error('Nieprawidłowe dane oceny.');
-    if (refresh && a.type === 'tpl') TPL.refreshTemplate(a, assessCtx(a), refresh === 'all');
+    if (a.type === 'own') { if (refresh) own.refresh(a); } else if (refresh && a.type === 'tpl') TPL.refreshTemplate(a, assessCtx(a), refresh === 'all');
     else if (refresh && a.type !== 'iprmod') AS.refreshAuto(a, assessCtx(a));
     return store.put('assessments', a);
   });
-  handle('assessments:stats', (id) => { const a = must('assessments', id); if (a.type === 'tpl') return null; return a.type === 'iprmod' ? IPR.statsFor(a, assessCtx(a)) : AS.computeStats(a, assessCtx(a)); });
+  handle('assessments:stats', (id) => { const a = must('assessments', id); if (a.type === 'tpl' || a.type === 'own') return null; return a.type === 'iprmod' ? IPR.statsFor(a, assessCtx(a)) : AS.computeStats(a, assessCtx(a)); });
   // modyfikacja IPR: nowe propozycje celów i przeniesienie do karty uczestnika
   handle('iprmod:propose', (id) => {
     const m = must('assessments', id);
@@ -682,8 +729,9 @@ function registerIpc() {
     return store.put('assessments', copy);
   });
   handle('assessments:remove', (id) => { store.remove('assessments', id); return true; });
-  handle('assessments:preview', (id) => preview(assessDoc(must('assessments', id)).model));
+  handle('assessments:preview', (id) => { const a = must('assessments', id); return a.type === 'own' ? own.preview(a) : preview(assessDoc(a).model); });
   handle('assessments:export', (id, format) => {
+    if (must('assessments', id).type === 'own') return own.export(must('assessments', id), format);
     const { model, title } = assessDoc(must('assessments', id));
     return exportModel(model, X.safeFile(title), format, title);
   });
@@ -724,8 +772,6 @@ function registerIpc() {
   });
 
   // ── dokumenty uczestników (OCR w oknie, odczyt i pseudonimizacja tutaj) ──
-  // do pseudonimizacji: wszyscy uczestnicy (także ten, którego dotyczy dokument), terapeuci i prowadzący
-  const others = () => [...store.list('participants'), { name: store.settings.profile.name }, ...store.workshops.map((w) => ({ name: w.instructor }))];
   const skillsFor = (p) => [store.workshop(p && p.workshopId), store.general()].filter(Boolean).flatMap((w) => PL.allSkills(w));
   handle('clipboard:image', () => {
     const img = clipboard.readImage();
@@ -745,38 +791,7 @@ function registerIpc() {
     return { ...r, leaks: DOC.findLeaks(r.text, person, others(participantId)) };
   });
   handle('docs:guard', (text, person, participantId) => DOC.findLeaks(text, person, others(participantId)));
-  // zapis dokumentu w karcie uczestnika (nowego albo istniejącego) + uzupełnienie danych
-  handle('docs:save', ({ participantId, personal, disability, doc, scans, overwrite }) => {
-    let p = participantId ? must('participants', participantId) : null;
-    if (!p) {
-      if (!personal || !personal.firstName || !personal.lastName) throw new Error('Uzupełnij imię i nazwisko uczestnika.');
-      p = { id: uid(), firstName: '', lastName: '', gender: 'm', birthDate: '', pesel: '', address: '', refStyle: 'imie', workshopId: personal.workshopId || '', admission: '', iprGoals: [], notes: '', active: true };
-    }
-    for (const k of ['firstName', 'lastName', 'gender', 'birthDate', 'pesel', 'address']) {
-      const v = personal && String(personal[k] || '').trim();
-      if (v && (overwrite || !p[k] || !participantId)) p[k] = v;
-    }
-    if (personal && personal.workshopId && (overwrite || !p.workshopId)) p.workshopId = personal.workshopId;
-    if (disability) {
-      const cur = p.disability || DOC.emptyDisability();
-      const d = { ...cur };
-      for (const k of ['degree', 'number', 'issued', 'validUntil', 'therapy']) if (disability[k] && (overwrite || !cur[k])) d[k] = disability[k];
-      if ((disability.codes || []).length && (overwrite || !(cur.codes || []).length)) d.codes = disability.codes;
-      p.disability = d;
-      if (!(p.adaptations || []).length) p.adaptations = DOC.localAdaptations(d);
-    }
-    const docId = uid();
-    const files = [];
-    if (Array.isArray(scans) && scans.length) {
-      const dir = path.join(scansDir(), path.basename(p.id));
-      fs.mkdirSync(dir, { recursive: true });
-      scans.forEach((b64, i) => { const f = `${docId}-${i + 1}.jpg`; fs.writeFileSync(path.join(dir, f), Buffer.from(String(b64), 'base64')); files.push(f); });
-    }
-    p.documents = p.documents || [];
-    if (doc) p.documents.unshift({ id: docId, type: doc.type, name: doc.name || DOC.DOC_TYPES[doc.type], date: doc.date || '', addedAt: new Date().toISOString(), text: doc.text || '', anonText: doc.anonText || '', scans: files, analysis: null });
-    store.put('participants', p);
-    return { participant: p, docId };
-  });
+  handle('docs:save', attachDocument);
   handle('docs:analyze', async (participantId, docId, anonText) => {
     const p = must('participants', participantId);
     const d = (p.documents || []).find((x) => x.id === docId);
