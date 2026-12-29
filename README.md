@@ -57,7 +57,7 @@ Kafelki są pogrupowane według rodzaju pracy: uczestnicy, plany pracy, oceny, I
 
 Kafelek dokumentu najpierw pyta: **Masz gotowy wzór tego dokumentu?**
 
-- **Tak, mam swój wzór** – wrzucasz dokument, który obowiązuje w Twoim WTZ (Word, PDF, skan albo zdjęcie, może być wypełniony). Sheherezada odtwarza jego układ, zamienia zmienne miejsca na pola i nadaje mu wspólny wygląd. Potem od razu wypełnia następny dokument: dane z karty i dziennika wpisują się same, a resztę podpowiada wrzucony dokument tej osoby (z oznaczeniem „sprawdź”). Następnym razem kafelek proponuje Twój wzór.
+- **Tak, mam swój wzór** – wrzucasz dokument, który obowiązuje w Twoim WTZ (Word, plik tekstowy, PDF, skan albo zdjęcie, może być wypełniony). Sheherezada zamienia zmienne miejsca na pola, a wygląd zostawia taki, jaki był. Potem od razu wypełnia następny dokument: dane z karty i dziennika wpisują się same, a resztę podpowiada wrzucony dokument tej osoby (z oznaczeniem „sprawdź”). Następnym razem kafelek proponuje Twój wzór.
 - **Nie, przygotuj od podstaw** – dokument powstaje z danych uczestników, dziennika ocen i banku zajęć.
 
 *Nie pytaj więcej o ten dokument* zapamiętuje wybór; cofniesz go w *Ustawienia → Ogólne → Pytaj znowu*.
@@ -96,9 +96,24 @@ Przed usunięciem widać dokładnie, ile czego zniknie. Usuwania nie da się cof
 |---|---|
 | ![Moje dokumenty](docs/zrzuty/26-moje-dokumenty.jpg) | ![Komplet](docs/zrzuty/27-komplet.jpg) |
 
+### Twój dokument zachowuje swój wygląd
+
+Dokument, który wrzucisz, jest wzorem także pod względem wyglądu. Nowe dokumenty mają te same tabele, układ strony, czcionki, kolory, nagłówek i stopkę – Sheherezada wpisuje w nie tylko treść:
+
+- **tabele** mają tyle wierszy co we wzorze, z tą samą wysokością i tłem; gdy treści jest więcej, dochodzą kolejne wiersze o tym samym wyglądzie,
+- **wpisy** mają formę ze wzoru: zapis dat (`30.06.2026`, `30 czerwca 2026 r.`), wielkie litery, punktory, odstępy między akapitami, wykropkowane miejsca,
+- **treść** dopasowuje się do rubryk: tabela z kolumnami *Data, Temat, Cel, Metody* wypełnia się z planu i banku zajęć, tabela *Cel, Działania, Efekt* – z celów uczestnika i dziennika, a opis zajmuje podobne miejsce co we wzorze (gdy pełny opis z dziennika jest dużo dłuższy, wchodzi podsumowanie). Kolumna, której Sheherezada nie rozpozna, zostaje pusta.
+
+| Wrzucony plik | Układ nowych dokumentów |
+|---|---|
+| Word `.docx` | dokładnie ten sam plik, zmienia się tylko tekst |
+| Plik tekstowy `.txt` | te same odstępy i ramki tabel; dłuższy tekst zawija się w swojej kolumnie. Zapis do `.txt` (w tym samym kodowaniu), Worda i PDF |
+| `.doc`, `.odt`, `.rtf` | ten sam układ, jeśli na komputerze jest LibreOffice; bez niego – odtworzony z tekstu i tabel (aplikacja o tym uprzedza i radzi zapisać plik jako `.docx`) |
+| PDF, skan, zdjęcie | odtworzony tekst, tabele i miejsca do wpisania; czcionka i odstępy mogą się różnić |
+
 ### Jednolity wygląd
 
-Wszystkie dokumenty – także wgrane przez terapeutów – mają ten sam szkielet: nagłówek z nazwą warsztatu, pracownią i terapeutą (linia w kolorze pracowni), stopkę z numerem strony, wspólną czcionkę, marginesy, tytuły i tabele. Treść własnego dokumentu się nie zmienia. Wygląd wyłączysz dla całego warsztatu (*Ustawienia → Dokumenty*) albo dla jednego druku (*Popraw → Wygląd: jak w druku*). Druk z logo w nagłówku zachowuje swój nagłówek.
+Dokumenty tworzone przez Sheherezadę od podstaw mają wspólny szkielet: nagłówek z nazwą warsztatu, pracownią i terapeutą (linia w kolorze pracowni), stopkę z numerem strony, wspólną czcionkę, marginesy, tytuły i tabele. Wyłączysz go w *Ustawienia → Dokumenty*. Własny wzór dostaje ten wygląd tylko wtedy, gdy sam go wybierzesz (*Popraw → Wygląd: wspólny*).
 
 *Mam swój → Tylko zamień na Word* zamienia skan, zdjęcie, PDF albo starszy plik na `.docx` bez robienia szablonu.
 
@@ -222,13 +237,13 @@ Wszystko dzieje się na komputerze, bez AI i bez internetu.
 
 ## Moje szablony – z dotychczasowych druków
 
-*Wzory warsztatu → Nowy szablon z dokumentu*: wrzucasz druk, którego używa warsztat – plik Word, LibreOffice, PDF, **skan albo zdjęcie** – także wypełniony. Sheherezada zamienia go na szablon:
+*Wzory warsztatu → Nowy szablon z dokumentu*: wrzucasz druk, którego używa warsztat – plik Word, LibreOffice, tekstowy, PDF, **skan albo zdjęcie** – także wypełniony. Sheherezada zamienia go na szablon:
 
 1. **Rozpoznaje pola:** dane uczestnika, daty i okres, kropki do wypełnienia, kratki, opisy pod nagłówkami, tabele (o stałych wierszach albo z dowolną liczbą wierszy). Dołożenie drugiego egzemplarza tego samego druku pokazuje dokładnie, co się zmienia.
 2. **Poprawiasz na podglądzie:** klikasz pole albo zaznaczasz tekst, który ma być polem. Pola zielone wypełnią się same – z karty uczestnika, Ustawień i dziennika ocen (opis funkcjonowania, wnioski).
 3. **Używasz:** *Utwórz* → jedna albo kilka osób naraz → Word lub PDF.
 
-Z pliku `.docx` zostaje oryginalny układ: czcionki, tabele, logo, nagłówki i stopki. Z innych plików i ze skanu odtwarzane są tekst, tabele i miejsca do wpisania. Danych osoby z wrzuconego dokumentu szablon nie przechowuje; przed zapisem strażnik wskazuje miejsca, w których jeszcze zostały (razem z komentarzami i śledzonymi zmianami, które są usuwane). Szablon można też zapisać jako plik Word z polami `{{Imię i nazwisko}}`, przerobić i wczytać ponownie.
+Układ zostaje taki jak we wrzuconym pliku (patrz [Twój dokument zachowuje swój wygląd](#twój-dokument-zachowuje-swój-wygląd)); ze skanu i PDF-a odtwarzane są tekst, tabele i miejsca do wpisania. Danych osoby z wrzuconego dokumentu szablon nie przechowuje; przed zapisem strażnik wskazuje miejsca, w których jeszcze zostały (razem z komentarzami i śledzonymi zmianami, które są usuwane). Szablon można też zapisać jako plik Word z polami `{{Imię i nazwisko}}`, przerobić i wczytać ponownie.
 
 | | |
 |---|---|
@@ -308,8 +323,8 @@ Struktura:
 - `store.js` – dane, migracja z WTZ Helpera i rozkładu dnia (wersja danych 4), `snapshot()`/`importData()` do przenoszenia danych; `vault.js` – zaszyfrowany plik `.shz` (Argon2id z `hash-wasm` + AES-256-GCM); `compat.js` – zgodność z Electronem 22,
 - `render.js` – DOCX i HTML/PDF; `documents.js` – odczyt orzeczeń, pseudonimizacja, dostosowania; `ai/` – tryby AI i strażnik,
 - `readers.js` – odczyt `.docx`, `.doc`, `.odt`, `.rtf`, `.txt`, `.html` do wspólnych bloków (akapity, tabele); `people.js` – dane uczestników z tekstu, łączenie plików jednej osoby,
-- `docx.js` + `xml.js` – edycja plików Worda bez utraty układu, podgląd HTML/PDF; `own.js` – własne szablony (wykrywanie pól, źródła danych, wypełnianie, strażnik); `ipc-own.js` – kanały `intake:*` i `own:*`,
-- `kit.js`, `ipc-kit.js`, `src/renderer/kit.js` – zestaw dokumentów roli, zmiany szablonów, komplet; `skeleton.js` – jednolity wygląd (dokumenty Sheherezady i własne `.docx`),
+- `docx.js` + `xml.js` – edycja plików Worda bez utraty układu, podgląd HTML/PDF; `own.js` – własne szablony (wykrywanie pól, źródła danych, wypełnianie, strażnik); `own-content.js` – treść tabel i opisów według rubryk druku; `plain.js` – druki w plikach `.txt`; `office.js` – zamiana starszych formatów i PDF przez LibreOffice; `ipc-own.js` – kanały `intake:*` i `own:*`,
+- `kit.js`, `ipc-kit.js`, `src/renderer/kit.js` – zestaw dokumentów roli, zmiany szablonów, komplet; `skeleton.js` – jednolity wygląd (dokumenty Sheherezady, a własne `.docx` tylko na życzenie),
 - `src/renderer/layout.js` – układ skanów i PDF-ów (prostowanie, linie, tabele, kratki); `intake.js` – dodawanie z dokumentów; `own.js` – ekrany szablonów,
 - `src/main/transfer.js` + `src/renderer/transfer.js` – wybiórcze wczytywanie pliku `.shz`; `src/main/ai/agent.js`, `src/main/agent-fields.js`, `src/renderer/agent.js` – pytanie o wzór i agent dokumentów,
 - `src/renderer/groups.js` – grupa miesiąca i miesiąc roboczy (wspólne dla okna i procesu głównego), `month.js` – ekran grupy; `bulk.js` + `src/main/cleanup.js` – zaznaczanie i usuwanie danych,

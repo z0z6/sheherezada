@@ -934,6 +934,7 @@ esac`);
   });
 
   await require('./own-tests')(t);
+  await require('./look-tests')(t);
   await require('./group-tests')(t);
   await require('./transfer-tests')(t);
 

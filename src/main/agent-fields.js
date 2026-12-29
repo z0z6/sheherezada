@@ -10,6 +10,9 @@ const X = require('./text');
 // tego agent nie może wymyślić: nazwiska, kwoty, źródła finansowania
 const HANDS_OFF = new Set(['terapeuta', 'instruktor', 'odpowiedzialni', 'koszt', 'zrodlo']);
 const val = (o) => String((o && o.text) || '').trim();
+// forma wpisu we wzorze użytkownika (sama długość i układ, bez treści)
+const formOf = (f) => (f.type === 'table' ? (f.rows ? `tabela ma w druku ${f.rows} ${X.plural(f.rows, 'wiersz', 'wiersze', 'wierszy')} – nie przekraczaj tej liczby bez potrzeby` : '')
+  : f.type !== 'long' ? '' : [f.item || f.list ? 'punkty, każdy w osobnej linii, bez punktorów i numerów' : '', f.shape ? `w druku ok. ${f.shape.chars} znaków, ${f.shape.paras} ${X.plural(f.shape.paras, 'akapit', 'akapity', 'akapitów')}` : ''].filter(Boolean).join('; '));
 const free = (o) => !o || o.auto !== false || !!o.carried || !val(o);
 
 function collect(doc, { template, previous }) {
@@ -19,9 +22,9 @@ function collect(doc, { template, previous }) {
     for (const f of template.fields) {
       if (/^(person|doc|wtz)\./.test(f.source || '')) continue;
       const d = (doc.data || {})[f.id] || {};
-      if (f.type === 'table') { if (!(d.rows || []).some((r) => r.some((x, i) => String(x || '').trim() && !(f.cols[i] || {}).auto))) out.push({ key: f.id, label: f.label, hint: f.hint, type: 'table', cols: f.cols.map((c) => c.label), previous: ((prev[f.id] || {}).rows || []).filter((r) => r.some(Boolean)).map((r) => r.join(' | ')).join('\n') }); continue; }
+      if (f.type === 'table') { if (!(d.rows || []).some((r) => r.some((x, i) => String(x || '').trim() && !(f.cols[i] || {}).auto))) out.push({ key: f.id, label: f.label, hint: f.hint, type: 'table', form: formOf(f), cols: f.cols.map((c) => c.label), previous: ((prev[f.id] || {}).rows || []).filter((r) => r.some(Boolean)).map((r) => r.join(' | ')).join('\n') }); continue; }
       if (!['text', 'long'].includes(f.type) || !free(d) || d.mark) continue;
-      out.push({ key: f.id, label: f.label, hint: f.hint, type: f.type, current: d.carried ? '' : val(d), previous: d.carried ? val(d) : val(prev[f.id]) });
+      out.push({ key: f.id, label: f.label, hint: f.hint, type: f.type, form: formOf(f), current: d.carried ? '' : val(d), previous: d.carried ? val(d) : val(prev[f.id]) });
     }
   } else if (doc.type === 'tpl') {
     for (const s of TPL.schema(doc.templateId)) {
@@ -43,7 +46,7 @@ function accept(doc, items) {
   let n = 0;
   for (const { key, text, rows } of items || []) {
     const [k, a, b] = String(key).split('|');
-    if (doc.type === 'own') { const D = doc.data || (doc.data = {}); if (Array.isArray(rows)) D[key] = { rows: rows.map((r) => r.map(String)) }; else if (okText(text)) D[key] = { text, auto: false, ai: true }; else continue; n++; continue; }
+    if (doc.type === 'own') { const D = doc.data || (doc.data = {}); if (Array.isArray(rows)) { const now = (D[key] || {}).rows || []; const next = rows.map((r) => r.map(String)); while (next.length < now.length) next.push(next[0].map(() => '')); D[key] = { rows: next }; } else if (okText(text)) D[key] = { text, auto: false, ai: true }; else continue; n++; continue; }
     if (!okText(text)) continue;
     if (k === 't') doc.data[a] = { ...(doc.data[a] || {}), text, auto: false };
     else if (k === 'i' && doc.data[a]) doc.data[a].items[b] = { text, auto: false };

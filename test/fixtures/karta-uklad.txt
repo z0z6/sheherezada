@@ -1,0 +1,39 @@
+                      WARSZTAT TERAPII ZAJĘCIOWEJ „PROMYK”
+
+                            KARTA OCENY UCZESTNIKA
+                     za okres od 01.01.2026 do 30.06.2026
+
++----------------------------+-----------------------------------------------+
+| Imię i nazwisko            | Jan Kowalski                                  |
++----------------------------+-----------------------------------------------+
+| Data urodzenia             | 12.03.1985                                    |
++----------------------------+-----------------------------------------------+
+| Stopień niepełnosprawności | umiarkowany                                   |
++----------------------------+-----------------------------------------------+
+
+1. OPIS FUNKCJONOWANIA
+Jan samodzielnie przygotowuje proste posiłki i dba o porządek na stanowisku
+pracy. Wymaga przypominania o kolejności czynności, ale coraz rzadziej prosi o
+pomoc.
+
+2. REALIZACJA CELÓW
++-----+----------------------+----------------------+------------------------+
+| Lp. | Cel                  | Działania            | Efekt                  |
++=====+======================+======================+========================+
+| 1.  | Parzenie herbaty     | ćwiczenia praktyczne | osiągnięty             |
++-----+----------------------+----------------------+------------------------+
+| 2.  | Krojenie warzyw      | pokaz, instruktaż    | częściowo              |
+|     |                      | słowny               |                        |
++-----+----------------------+----------------------+------------------------+
+| 3.  |                      |                      |                        |
++-----+----------------------+----------------------+------------------------+
+
+3. MOCNE STRONY
+   - dokładność w wykonywaniu powtarzalnych czynności
+   - punktualność i systematyczna obecność na zajęciach
+
+Zgoda uczestnika:  [x] tak   [ ] nie
+Miejscowość: ....................   Data: ....................
+
+                                              ...............................
+                                                   (podpis terapeuty)

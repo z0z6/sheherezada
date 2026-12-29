@@ -2,7 +2,7 @@
 /* global aiReady, aiOn, needAi, agentRun, agentSwitch, agentBtn, agentStart, UI, icon, api, state, render, go, field, errToast, fullName, fmtDate, plural, roleId, roleWs, wsShort, wsById, groupOf, todayIso, isoDate, parseIso, reloadData, autoGrow, touchAssess, saveAssessSoon, showAssess, previewAssess, exportAssess, exportedToast, rerenderKeep, keepScroll, allDocs, Layout, dropArea, pickFiles, isTextFile, bytesOf */
 // Moje szablony: z dotychczasowego dokumentu warsztatu (Word, skan, zdjęcie, PDF) powstaje szablon z polami.
 // 1) ownNew – wczytanie dokumentu (i opcjonalnie drugiego egzemplarza do porównania),
-// 2) ownEdit – poprawianie pól wprost na podglądzie dokumentu,
+// 2) ownEdit – poprawianie pól wprost na podglądzie dokumentu (układ zostaje taki, jak we wrzuconym pliku),
 // 3) ownDoc – wypełnianie: dane z karty uczestnika, ustawień i dziennika ocen wpisują się same.
 
 const ownNewState = (slot) => ({ main: null, others: [], busy: null, slot: slot || null, agent: aiReady() });
@@ -33,7 +33,7 @@ function viewOwnNew() {
       for (const f of S.others) { S.busy = `Porównuję z: ${f.name}`; render(); others.push(await ownRead(f, tick)); }
       const r = await api.ownAnalyze({ ...main, others });
       const useAgent = S.agent && aiReady();
-      openOwnEdit({ ...r, flow: S.slot && S.slot.flow, agentAfter: useAgent, name: S.slot ? S.slot.title : r.name, scope: S.slot ? S.slot.scope : r.scope, role: roleId(), desc: '', replaces: S.slot ? S.slot.id : '', look: 'jednolity', confidence: main.confidence });
+      openOwnEdit({ ...r, flow: S.slot && S.slot.flow, agentAfter: useAgent, name: S.slot ? S.slot.title : r.name, scope: S.slot ? S.slot.scope : r.scope, role: roleId(), desc: '', replaces: S.slot ? S.slot.id : '', look: 'druk', confidence: main.confidence });
       if (useAgent) await ownAgent(state.ownEdit);
     } catch (e) { errToast(e); S.busy = null; render(); }
   };
@@ -48,11 +48,11 @@ function viewOwnNew() {
     h('div', { class: 'page editor' },
       S.busy ? h('div', { class: 'card card-pad', style: { display: 'flex', gap: '12px', alignItems: 'center' } }, spinner(20), h('div', { style: { flex: 1 } }, h('b', null, S.busy), h('div', { class: 'muted small' }, 'Odczyt działa na tym komputerze – dokument nie jest nigdzie wysyłany.'), h('div', { class: 'progress' }, h('div', { id: 'own-bar', style: { width: '0%' } })))) : [
         h('div', { class: 'own-zones' },
-          zone('1. Wrzuć dokument obowiązujący w Twoim WTZ', 'Word (.docx, .doc), LibreOffice, RTF, PDF, skan albo zdjęcie. Może być wypełniony – dane osoby zamienią się na pola.', S.main ? [S.main] : [], (fs) => { if (fs[0]) { S.main = fs[0]; if (fs.length > 1) S.others.push(...fs.slice(1, 4)); render(); } }, true, 'doc'),
+          zone('1. Wrzuć dokument obowiązujący w Twoim WTZ', 'Word (.docx, .doc), LibreOffice, RTF, plik tekstowy (.txt), PDF, skan albo zdjęcie. Może być wypełniony – dane osoby zamienią się na pola.', S.main ? [S.main] : [], (fs) => { if (fs[0]) { S.main = fs[0]; if (fs.length > 1) S.others.push(...fs.slice(1, 4)); render(); } }, true, 'doc'),
           zone('2. Drugi taki sam druk (opcjonalnie)', 'Ten sam dokument innej osoby. Porównanie pokaże dokładnie, co jest stałe, a co się zmienia.', S.others, (fs) => { S.others = [...S.others, ...fs].slice(0, 4); render(); }, true, 'copy')),
         agentSwitch(S.agent, (v) => { S.agent = v; }, 'Agent AI rozpozna pola, poprawi ich nazwy i podpowie, skąd brać dane. Dostaje tekst bez nazwisk, dat urodzenia, PESEL-u i adresów.', 'Pola rozpozna sama Sheherezada, bez AI. Agent AI może jej pomóc.'),
-        h('div', { class: 'action-bar' }, h('div', { class: 'muted small', style: { flex: 1 } }, iconEl('info', 13), ' Najwierniejszy szablon powstaje z pliku Word (.docx): zostają czcionki, tabele, logo i stopki. Ze skanu odtwarzam tekst, tabele i miejsca do wpisania.'),
-          h('button', { class: 'btn lg', id: 'own-convert', disabled: !S.main, title: 'Tylko zamień ten plik na dokument Word w wyglądzie warsztatu', onclick: convert }, iconEl('doc', 16), 'Tylko zamień na Word'),
+        h('div', { class: 'action-bar' }, h('div', { class: 'muted small', style: { flex: 1 } }, iconEl('info', 13), ' Nowe dokumenty będą wyglądać jak ten plik: te same tabele, układ strony i czcionki – zmieni się tylko treść. Dokładnie tak działa Word (.docx) i plik tekstowy (.txt). Ze skanu, zdjęcia i PDF-a odtwarzam tekst, tabele i miejsca do wpisania.'),
+          h('button', { class: 'btn lg', id: 'own-convert', disabled: !S.main, title: 'Tylko zamień ten plik na dokument Word, bez robienia wzoru', onclick: convert }, iconEl('doc', 16), 'Tylko zamień na Word'),
           h('button', { class: 'btn primary lg', id: 'own-run', disabled: !S.main, onclick: run }, iconEl('wand', 16), 'Odwzoruj dokument'))]));
 }
 
@@ -71,6 +71,7 @@ function ownPrune(E) { const used = new Set(ownParas(E).flatMap((p) => p.segs.ma
 // pole → stały tekst (z powrotem tekst z dokumentu)
 function ownUnfield(E, id) {
   for (const p of ownParas(E)) { if (!p.segs.some((s) => s.f === id)) continue; p.segs = p.segs.map((s) => (s.f === id ? { t: s.o || '', n: s.n, edited: !s.o && s.n > 0 } : s)); p.removed = false; ownMerge(p); }
+  for (const p of ownParas(E)) if (p.gapOf === id) { p.removed = false; delete p.gapOf; } // puste wiersze między akapitami opisu
   ownPrune(E);
 }
 const ownNoNumber = (t) => t.replace(/^(?:[\s•*–—-]+|\(?(?:[IVX]{1,4}|\d{1,2}|[a-z])[.)]\s*)+(?=\S)/u, '').replace(/[:.\s]+$/, '').trim();
@@ -94,7 +95,7 @@ function viewOwnEdit() {
     if (p.removed) return null;
     const text = p.segs.map((s) => s.t || '').join('');
     const whole = p.segs.length === 1 && p.segs[0].f;
-    return h('div', { class: `op${p.align ? ' a-' + p.align : ''}${p.bold ? ' b' : ''}${E.leaks[p.i] ? ' leak' : ''}${!p.segs.length ? ' blank' : ''}`, style: { fontSize: `${Math.min(16, p.size)}pt` }, title: E.leaks[p.i] ? `Dane osobowe: ${E.leaks[p.i].join(', ')}` : null },
+    return h('div', { class: `op${p.align ? ' a-' + p.align : ''}${p.bold ? ' b' : ''}${E.leaks[p.i] ? ' leak' : ''}${!p.segs.length ? ' blank' : ''}`, style: { fontSize: `${Math.min(16, p.size)}pt`, color: p.color || '', fontFamily: p.font ? `'${p.font.replace(/[^\p{L}\d \-]/gu, '')}', 'Liberation Serif', serif` : '' }, title: E.leaks[p.i] ? `Dane osobowe: ${E.leaks[p.i].join(', ')}` : null },
       p.segs.length ? p.segs.map((s, i) => segEl(p, s, i)) : '\u00a0',
       inRepeat ? null : h('span', { class: 'pacts' },
         !whole ? act('Cały akapit jako pole', 'pen', () => change(() => { const n = p.segs.reduce((a, s) => a + s.n, 0); const o = p.segs.map((s) => s.t || s.o || '').join(''); const f = ownAddField(E, { label: paraHint(E, p), type: o.length > 60 || !o ? 'long' : 'text' }); p.segs = [{ f: f.id, n, o }]; ownPrune(E); E.sel = f.id; })) : null,
@@ -105,13 +106,13 @@ function viewOwnEdit() {
     if (b.k === 'p') return paraEl(b, inRepeat);
     const simple = b.rows.length >= 2 && b.rows.every((r) => r.length === b.rows[0].length && r.every((c) => c.span === 1 && !c.merged)) && b.rows[0].length >= 2;
     const rep = !!b.repeat; const rows = rep ? b.rows.slice(0, 1) : b.rows;
-    const saved = rep && E.id && b.rows.length <= 2; // w zapisanym szablonie zostaje jeden wiersz ze znacznikami
+    const saved = rep && b.saved; // w zapisanym szablonie wiersze mają już znaczniki
     return h('div', { class: 'ot-wrap' },
       simple && !saved ? h('div', { class: 'ot-bar' }, 'Wiersze tabeli: ', segmented([{ value: 'form', label: 'stałe, jak w druku' }, { value: 'rep', label: 'dowolna liczba' }], rep ? 'rep' : 'form', (v) => change(() => ownRepeat(E, b, v === 'rep')))) : null,
-      h('table', { class: 'ot' }, h('tbody', null, rows.map((r) => h('tr', null, r.map((c) => (c.merged ? h('td', { class: 'merged' }) : h('td', { colspan: c.span > 1 ? c.span : null }, c.blocks.map((x) => blockEl(x, inRepeat))))))),
+      h('table', { class: 'ot' }, h('tbody', null, rows.map((r) => h('tr', null, r.map((c) => (c.merged ? h('td', { class: 'merged' }) : h('td', { colspan: c.span > 1 ? c.span : null, style: c.fill ? { background: `#${c.fill}` } : null }, c.blocks.map((x) => blockEl(x, inRepeat))))))),
         rep ? h('tr', { class: 'ot-rep' + (E.sel === b.repeat ? ' on' : ''), onclick: () => pick(b.repeat) }, b.rows[0].map((c, i) => h('td', null, h('span', { class: 'fchip t-table' }, ((ownField(E, b.repeat) || {}).cols || [])[i] && ownField(E, b.repeat).cols[i].auto ? '1., 2., …' : 'wpis')))) : null)));
   };
-  const paper = h('div', { class: 'own-paper', onmouseup: () => setTimeout(() => ownSelection(E, redraw), 0) },
+  const paper = h('div', { class: 'own-paper' + (E.plain ? ' mono' : ''), onmouseup: () => setTimeout(() => ownSelection(E, redraw), 0) },
     E.parts.map((part) => h('div', { class: 'opart ' + part.part }, part.part !== 'body' ? h('div', { class: 'opart-l' }, part.part === 'header' ? 'nagłówek strony' : 'stopka strony') : null, part.blocks.map((b) => blockEl(b)))));
 
   // ── pola ──
@@ -147,6 +148,8 @@ function viewOwnEdit() {
       h('button', { class: 'btn primary', id: 'own-save', onclick: (e) => UI.busy(e.currentTarget, () => save(false), 'Zapisuję…') }, iconEl('check', 14), E.flow ? 'Zapisz i wypełnij' : 'Zapisz szablon')),
     h('div', { class: 'page own-page' },
       E.confidence && E.confidence < 70 ? h('div', { class: 'note-box warn' }, iconEl('warn', 16), h('div', null, 'Skan jest słabo czytelny – sprawdź tekst uważnie. Ołówek przy akapicie pozwala poprawić pomyłki.')) : null,
+      E.exact === false && E.kind !== 'skan' ? h('div', { class: 'note-box warn', id: 'own-rebuilt' }, iconEl('warn', 16), h('div', null, 'Z tego rodzaju pliku umiem odczytać treść i tabele, ale nie czcionki, marginesy i szerokości kolumn. Żeby dokument wyglądał dokładnie jak Twój, otwórz go w Wordzie, wybierz Zapisz jako → Dokument programu Word (.docx) i wrzuć ten nowy plik.')) : null,
+      E.exact === false && E.kind === 'skan' ? h('div', { class: 'note-box', id: 'own-rebuilt' }, iconEl('info', 16), h('div', null, 'Układ odtworzyłam ze skanu, zdjęcia albo PDF-a, więc odstępy i czcionka mogą się różnić. Jeśli masz ten dokument w Wordzie, wrzuć plik .docx – wtedy wygląd zostanie taki sam.')) : null,
       E.people > 1 ? h('div', { class: 'note-box warn' }, iconEl('warn', 16), h('div', null, 'W dokumencie są dane kilku osób. Upewnij się, że żadne nazwisko nie zostało w stałym tekście.')) : null,
       E.pictures ? h('div', { class: 'note-box' }, iconEl('photo', 16), h('div', null, `Dokument zawiera ${E.pictures} ${plural(E.pictures, 'obraz, który zostanie', 'obrazy, które zostaną', 'obrazów, które zostaną')} w szablonie (np. logo). Jeśli to zdjęcie albo podpis uczestnika, usuń je najpierw w Wordzie.`)) : null,
       h('div', { class: 'own-grid' },
@@ -154,7 +157,7 @@ function viewOwnEdit() {
         h('div', { class: 'own-side' }, h('div', { class: 'card card-pad' },
           field('Nazwa szablonu', h('input', { class: 'input full', id: 'own-name', value: E.name, oninput: (e) => { E.name = e.target.value; } })),
           field('Dokument dotyczy', scopeSeg),
-          field('Wygląd', segmented([{ value: 'jednolity', label: 'jednolity' }, { value: 'druk', label: 'jak w druku' }], E.look || 'jednolity', (v) => { E.look = v; })),
+          E.plain ? null : field('Wygląd', segmented([{ value: 'druk', label: 'jak w moim pliku' }, { value: 'wspolny', label: 'wspólny' }], E.look === 'wspolny' ? 'wspolny' : 'druk', (v) => { E.look = v; })),
           roleId() && state.kit ? field('Używaj zamiast szablonu', select([{ value: '', label: '— dodatkowy dokument —' }, ...state.kit.catalog.filter((c) => c.type !== 'own').map((c) => ({ value: c.id, label: c.title }))], E.replaces || '', (v) => { E.replaces = v; }, { style: 'width:100%' })) : null,
           r ? field('Kto go używa', select([{ value: roleId(), label: `tylko moja rola (${wsShort(r)})` }, { value: '', label: 'wszystkie role' }], E.role || '', (v) => { E.role = v; }, { style: 'width:100%' })) : null,
           E.sampleOf ? h('label', { class: 'check own-keep' }, h('input', { type: 'checkbox', checked: E.keepSample !== false, onchange: (e) => { E.keepSample = e.target.checked; } }), h('span', null, `Zachowaj wrzucony dokument jako poprzedni: ${E.sampleOf.name}`)) : null,
@@ -201,7 +204,7 @@ function ownRepeat(E, b, on) {
   if (on) {
     cells.forEach(({ c }) => c.blocks.forEach((p) => { if (p.k !== 'p') return; const o = p.segs.map((s) => s.t || s.o || '').join(''); p.removed = false; p.segs = p.text ? [{ t: o, n: p.text.length }] : []; }));
     ownPrune(E);
-    const f = ownAddField(E, { label: head.find((x) => x && !/^l\.?\s?p/i.test(x)) || 'Tabela', type: 'table', cols: head.map((x) => ({ label: x, auto: /^l\.?\s?p\.?$/i.test(x) })) }); b.repeat = f.id; E.sel = f.id;
+    const f = ownAddField(E, { label: head.find((x) => x && !/^l\.?\s?p/i.test(x)) || 'Tabela', type: 'table', rows: b.rows.length - 1, cols: head.map((x) => ({ label: x, auto: /^l\.?\s?p\.?$/i.test(x) })) }); b.repeat = f.id; E.sel = f.id;
   } else {
     b.repeat = null; const lp = /^l\.?\s?p\.?$/i.test(head[0]) ? 1 : 0;
     cells.forEach(({ r, c, ci }) => { if (ci <= lp) return; const ps = c.blocks.filter((p) => p.k === 'p'); if (!ps.length) return; const row = r[lp].blocks.map((p) => p.text || '').join(' ').trim(); const f = ownAddField(E, { label: [row.slice(0, 50), head[ci]].filter(Boolean).join(' – ') }); ps.forEach((p, i) => { p.segs = [{ f: f.id, n: p.text.length, o: p.text }]; p.removed = i > 0; }); });
@@ -245,7 +248,7 @@ function ownLeaksSheet(leaks, force) {
     actions: [{ label: 'To nie są dane uczestnika – zapisz', onClick: () => { force(); } }, { label: 'Wróć i popraw', kind: 'primary' }] });
 }
 function ownPreviewSheet(r, sub) {
-  const { h } = UI; const s = UI.sheet({ title: 'Podgląd szablonu', subtitle: sub || 'W nawiasach kwadratowych – miejsca, które wypełnisz.', wide: true, body: h('div', { class: 'paper-wrap' }, h('div', { class: 'paper' + (r.format.landscape ? ' landscape' : ''), style: { fontFamily: r.fontCss, padding: `${r.format.marginCm}cm` }, html: r.html })), actions: [{ label: 'Zamknij', kind: 'primary' }] });
+  const { h } = UI; const s = UI.sheet({ title: 'Podgląd szablonu', subtitle: sub || 'W nawiasach kwadratowych – miejsca, które wypełnisz.', wide: true, body: h('div', { class: 'paper-wrap' }, h('div', { class: 'paper' + (r.format.landscape ? ' landscape' : ''), style: { fontFamily: r.fontCss, padding: r.format.margin || `${r.format.marginCm}cm` }, html: r.html })), actions: [{ label: 'Zamknij', kind: 'primary' }] });
   s.panel.classList.add('preview-sheet');
 }
 
@@ -254,14 +257,14 @@ function ownSection() {
   const { h, iconEl } = UI; const list = state.own || [];
   const menu = (t) => UI.sheet({ title: t.name, body: h('div', { class: 'own-menu' },
     h('button', { class: 'btn', onclick: () => { closeTop(); editOwn(t.id); } }, iconEl('pen', 14), 'Popraw pola i tekst'),
-    h('button', { class: 'btn', onclick: async () => { try { exportedToast(await api.ownExport(t.id), 'docx'); } catch (e) { errToast(e); } } }, iconEl('doc', 14), 'Zapisz szablon jako plik Word'),
-    h('p', { class: 'muted small' }, 'Plik z polami w podwójnych klamrach, np. {{Imię i nazwisko}}, możesz przerobić w Wordzie i wczytać ponownie jako nowy szablon.'),
+    h('button', { class: 'btn', onclick: async () => { try { exportedToast(await api.ownExport(t.id), t.plain ? 'txt' : 'docx'); } catch (e) { errToast(e); } } }, iconEl('doc', 14), t.plain ? 'Zapisz szablon jako plik tekstowy' : 'Zapisz szablon jako plik Word'),
+    h('p', { class: 'muted small' }, 'Plik z polami w podwójnych klamrach, np. {{Imię i nazwisko}}, możesz przerobić i wczytać ponownie jako nowy szablon.'),
     h('button', { class: 'btn danger', onclick: () => { closeTop(); UI.sheet({ title: 'Usunąć szablon?', body: h('p', null, `„${t.name}” zniknie z listy.${t.docs ? ' Dokumenty już z niego utworzone zostaną.' : ''}`), actions: [{ label: 'Anuluj' }, { label: 'Usuń', kind: 'danger', onClick: async () => { try { await api.ownRemove(t.id); await reloadData(); render(); } catch (e) { errToast(e); } } }] }); } }, iconEl('trash', 14), 'Usuń szablon')), actions: [{ label: 'Zamknij' }] });
   const closeTop = () => { const o = [...document.querySelectorAll('.sheet-overlay')].pop(); if (o) o.querySelector('.sheet-head .icon-btn').click(); };
   return h('section', { class: 'own-section' },
     h('div', { class: 'own-head-row' }, h('h3', { class: 'group-title' }, 'Moje szablony'), h('div', { class: 'spacer' }), h('button', { class: 'btn primary', id: 'own-new', onclick: () => openOwnNew() }, iconEl('plus', 14), 'Nowy szablon z dokumentu')),
     list.length ? h('div', { class: 'tpl-grid' }, list.map((t) => { const a = t.fields.filter((f) => f.source).length; return h('div', { class: 'tpl-card card own-card', 'data-own': t.id }, h('div', { class: 'tpl-ic', html: icon('scroll', 22) }), h('div', { class: 'tpl-txt' }, h('b', null, t.name), h('div', { class: 'muted small' }, `${t.fields.length} ${plural(t.fields.length, 'pole', 'pola', 'pól')}, ${a} ${plural(a, 'wypełnia się samo', 'wypełniają się same', 'wypełnia się samo')}`), h('div', { class: 'tpl-meta' }, h('span', { class: 'chip' }, t.scope === 'group' ? 'dla grupy' : 'dla uczestnika'), h('button', { class: 'btn plain sm', onclick: () => menu(t) }, 'Zmień…'))), h('button', { class: 'btn primary sm', onclick: () => ownDocSheet(t) }, iconEl('plus', 12), 'Utwórz')); }))
-      : h('button', { class: 'own-empty', onclick: () => openOwnNew() }, h('span', { class: 'tpl-ic', html: icon('scan', 24) }), h('span', null, h('b', null, 'Masz swoje druki? Zrób z nich szablony.'), h('small', null, 'Wrzuć dotychczasowy dokument – plik Word, skan albo zdjęcie. Dane osoby zamienią się na pola, a układ zostanie.'))));
+      : h('button', { class: 'own-empty', onclick: () => openOwnNew() }, h('span', { class: 'tpl-ic', html: icon('scan', 24) }), h('span', null, h('b', null, 'Masz swoje druki? Zrób z nich szablony.'), h('small', null, 'Wrzuć dotychczasowy dokument – plik Word, tekstowy, skan albo zdjęcie. Dane osoby zamienią się na pola, a wygląd zostanie taki sam.'))));
 }
 
 const PERIODS = (date) => { const d = parseIso(date) || new Date(); const y = d.getFullYear(), m = d.getMonth(); const D = (...a) => isoDate(new Date(...a, 12)); return { week: [D(y, m, d.getDate() - ((d.getDay() + 6) % 7)), D(y, m, d.getDate() - ((d.getDay() + 6) % 7) + 4)], month: [D(y, m, 1), D(y, m + 1, 0)], half: m < 6 ? [D(y, 0, 1), D(y, 5, 30)] : [D(y, 6, 1), D(y, 11, 31)], year: [D(y, 0, 1), D(y, 11, 31)] }; };
@@ -304,7 +307,8 @@ function viewOwnDoc() {
     h('div', { class: 'toolbar' }, h('button', { class: 'icon-btn', title: 'Wróć do wzorów', onclick: () => go('templates'), html: icon('chevronL', 18) }),
       h('h1', null, person ? fullName(person) : `Grupa – ${wsShort(wsById(a.role)) || 'warsztat'}`), h('span', { class: 'chip gold' }, t.name), h('span', { class: 'save-state', id: 'save-state' }, 'Zapisano'), h('div', { class: 'spacer' }), agentBtn('assessments', a.id),
       h('button', { class: 'btn', title: 'Pobierz ponownie dane z karty uczestnika, ustawień i dziennika ocen (poprawione ręcznie zostają)', onclick: reload }, iconEl('refresh', 14), 'Odśwież'),
-      h('button', { class: 'btn', onclick: previewAssess }, iconEl('eye', 14), 'Podgląd'), h('button', { class: 'btn', onclick: (e) => exportAssess(e.currentTarget, 'pdf') }, iconEl('arrowDown', 14), 'PDF'), h('button', { class: 'btn primary', onclick: (e) => exportAssess(e.currentTarget, 'docx') }, iconEl('doc', 14), 'Word')),
+      h('button', { class: 'btn', onclick: previewAssess }, iconEl('eye', 14), 'Podgląd'), h('button', { class: 'btn', onclick: (e) => exportAssess(e.currentTarget, 'pdf') }, iconEl('arrowDown', 14), 'PDF'), h('button', { class: 'btn' + (t.plain ? '' : ' primary'), onclick: (e) => exportAssess(e.currentTarget, 'docx') }, iconEl('doc', 14), 'Word'),
+      t.plain ? h('button', { class: 'btn primary', id: 'own-txt', title: 'Zapisz w takim samym pliku tekstowym, jaki był wzorem', onclick: (e) => exportAssess(e.currentTarget, 'txt') }, iconEl('doc', 14), 'Plik .txt') : null),
     h('div', { class: 'page editor' },
       inflected ? h('div', { class: 'note-box warn' }, iconEl('warn', 16), h('div', null, 'W tym druku imię i nazwisko (lub inne słowo) jest odmienione. Popraw końcówki w polach z dopiskiem „odmienione”.')) : null,
       h('div', { class: 'card card-pad ed-card' }, h('div', { class: 'card-title' }, iconEl('person', 16), 'Dane, które wpisały się same', h('div', { class: 'spacer' }), missing ? h('span', { class: 'chip orange' }, `${missing} do uzupełnienia`) : null),
@@ -312,8 +316,8 @@ function viewOwnDoc() {
         autoShort.length ? inputs(autoShort) : null),
       hand.length ? h('div', { class: 'card card-pad ed-card' }, h('div', { class: 'card-title' }, iconEl('pen', 16), 'Do wpisania'), inputs(hand)) : null,
       t.fields.filter((f) => f.type === 'long').map((f) => { const o = val(f); return h('div', { class: 'card card-pad ed-card' }, h('div', { class: 'card-title' }, h('span', null, f.label), h('div', { class: 'spacer' }), carried(o), o.ai ? h('span', { class: 'chip purple' }, 'agent AI') : auto(f, o)), f.hint ? h('p', { class: 'muted small', style: { margin: '0 0 6px' } }, f.hint) : null, autoGrow(h('textarea', { class: 'input', rows: 3, 'data-in': f.id, value: o.text || '', placeholder: 'Każda linia będzie osobnym akapitem', oninput: set(o) }))); }),
-      t.fields.filter((f) => f.type === 'table').map((f) => { const o = val(f); const cols = f.cols; return h('div', { class: 'card card-pad ed-card' }, h('div', { class: 'card-title' }, h('span', null, f.label), h('div', { class: 'spacer' }), h('button', { class: 'btn plain sm', onclick: () => { o.rows.push(cols.map(() => '')); touchAssess(); rerenderKeep(); } }, iconEl('plus', 12), 'Dodaj wiersz')),
-        h('table', { class: 'tbl edit-tbl' }, h('thead', null, h('tr', null, cols.map((c) => h('th', null, c.label)), h('th', null, ''))), h('tbody', null, o.rows.map((r, ri) => h('tr', null, cols.map((c, ci) => h('td', null, c.auto ? `${ri + 1}.` : autoGrow(h('textarea', { class: 'input', rows: 1, value: r[ci] || '', oninput: (e) => { r[ci] = e.target.value; touchAssess(); } })))), h('td', null, h('button', { class: 'icon-btn', title: 'Usuń wiersz', onclick: () => { o.rows.splice(ri, 1); touchAssess(); rerenderKeep(); }, html: icon('x', 13) }))))))); }),
+      t.fields.filter((f) => f.type === 'table').map((f) => { const o = val(f); const cols = f.cols; return h('div', { class: 'card card-pad ed-card' }, h('div', { class: 'card-title' }, h('span', null, f.label), h('div', { class: 'spacer' }), o.auto && o.rows.some((r) => r.some(Boolean)) ? h('span', { class: 'chip blue', title: 'Z karty, dziennika ocen albo planu i banku zajęć – według nagłówków kolumn. Możesz wszystko poprawić.' }, 'automatyczna') : null, h('button', { class: 'btn plain sm', onclick: () => { o.rows.push(cols.map(() => '')); o.auto = false; touchAssess(); rerenderKeep(); } }, iconEl('plus', 12), 'Dodaj wiersz')),
+        h('table', { class: 'tbl edit-tbl' }, h('thead', null, h('tr', null, cols.map((c) => h('th', null, c.label)), h('th', null, ''))), h('tbody', null, o.rows.map((r, ri) => h('tr', null, cols.map((c, ci) => h('td', null, c.auto ? `${ri + 1}.` : autoGrow(h('textarea', { class: 'input', rows: 1, value: r[ci] || '', oninput: (e) => { r[ci] = e.target.value; o.auto = false; touchAssess(); } })))), h('td', null, h('button', { class: 'icon-btn', title: 'Usuń wiersz', onclick: () => { o.rows.splice(ri, 1); o.auto = false; touchAssess(); rerenderKeep(); }, html: icon('x', 13) }))))))); }),
       checks.length ? h('div', { class: 'card card-pad ed-card' }, h('div', { class: 'card-title' }, iconEl('check', 16), 'Kratki do zaznaczenia'), h('div', { class: 'checks' }, checks.map((f) => { const o = val(f); return h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!o.on, onchange: (e) => { o.on = e.target.checked; touchAssess(); } }), f.label); }))) : null,
-      h('p', { class: 'muted small' }, t.look === 'druk' ? 'Plik Word ma dokładnie układ Twojego druku. Podgląd i PDF odtwarzają go w aplikacji, więc drobne odstępy mogą się różnić.' : 'Treść i tabele pochodzą z Twojego druku, a wygląd (nagłówek, czcionka, stopka) jest wspólny dla warsztatu. Zmienisz to w szablonie: Wygląd.')));
+      h('p', { class: 'muted small' }, t.plain ? 'Plik .txt ma dokładnie układ Twojego wzoru. W Wordzie i PDF-ie ten sam układ jest zapisany pismem maszynowym.' : t.look !== 'wspolny' ? 'Plik Word ma dokładnie układ Twojego wzoru. Podgląd (i PDF, gdy na komputerze nie ma LibreOffice) odtwarza go w aplikacji, więc drobne odstępy mogą się różnić.' : 'Treść i tabele pochodzą z Twojego druku, a wygląd (nagłówek, czcionka, stopka) jest wspólny dla warsztatu. Zmienisz to w szablonie: Wygląd → jak w moim pliku.')));
 }
