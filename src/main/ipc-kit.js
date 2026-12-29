@@ -5,7 +5,8 @@ const path = require('path');
 const KIT = require('./kit');
 const X = require('./text');
 
-module.exports = function registerKit({ handle, store, groupOf, createPlan, createAssessment, refreshDoc, modelOf, renderDoc, previewModel, pickFolder, emit }) {
+module.exports = function registerKit({ handle, store, groupOf, workMonth, createPlan, createAssessment, refreshDoc, modelOf, renderDoc, previewModel, pickFolder, emit }) {
+  const dateOf = (item) => KIT.defaultDate(item, X.today(), workMonth());
   const role = () => store.settings.role || '';
   const catalog = () => KIT.catalog(role(), store.list('templates'));
   const itemOf = (id) => { const c = catalog().find((x) => x.id === id); if (!c) throw new Error('Tego dokumentu nie ma już w Twoim zestawie.'); return c; };
@@ -15,7 +16,7 @@ module.exports = function registerKit({ handle, store, groupOf, createPlan, crea
     const cat = catalog(); const k = KIT.kitOf(store.settings, role());
     const items = k.items.filter((id) => cat.some((c) => c.id === id));
     // świeżo dodane własne dokumenty od razu należą do zestawu
-    return { chosen: k.chosen, items, custom: k.custom, catalog: cat.map((c) => ({ ...c, on: items.includes(c.id), changed: !c.own && !!k.custom[c.id], date: KIT.defaultDate(c, X.today()), period: KIT.periodOf(c, KIT.defaultDate(c, X.today())) })) };
+    return { chosen: k.chosen, items, custom: k.custom, catalog: cat.map((c) => ({ ...c, on: items.includes(c.id), changed: !c.own && !!k.custom[c.id], date: dateOf(c), period: KIT.periodOf(c, dateOf(c)) })) };
   }
   function write(patch) {
     const kits = store.data.settings.kits || (store.data.settings.kits = {}); const key = role() || 'all';
@@ -31,7 +32,7 @@ module.exports = function registerKit({ handle, store, groupOf, createPlan, crea
   // ── lekka zmiana gotowego szablonu ──
   // przykładowy dokument do pokazania rozdziałów: z danych pierwszej osoby z grupy; nic się nie zapisuje
   function sample(item) {
-    const date = KIT.defaultDate(item, X.today());
+    const date = dateOf(item);
     if (item.type === 'plan') return createPlan({ type: item.plan, workshopId: role(), date }, false);
     const group = groupOf(role()); const p = group[0] || store.list('participants')[0] || { id: 'x', firstName: 'Jan', lastName: 'Przykładowy', gender: 'm', birthDate: '1990-01-01', workshopId: role(), iprGoals: [], active: true };
     return createAssessment({ type: item.type, templateId: item.templateId, participant: p, date, role: role() }, false);
@@ -60,7 +61,7 @@ module.exports = function registerKit({ handle, store, groupOf, createPlan, crea
     if (!role()) throw new Error('Najpierw wybierz swoją rolę.');
     const list = []; const errors = [];
     const persons = (people || []).map((id) => store.get('participants', id)).filter(Boolean);
-    const todo = (jobs || []).flatMap((j) => { const item = itemOf(j.id); return (item.scope === 'group' ? [null] : persons).map((p) => ({ item, p, date: j.date || KIT.defaultDate(item, X.today()) })); });
+    const todo = (jobs || []).flatMap((j) => { const item = itemOf(j.id); return (item.scope === 'group' ? [null] : persons).map((p) => ({ item, p, date: j.date || dateOf(item) })); });
     if (!todo.length) throw new Error('Zaznacz co najmniej jeden dokument i uczestnika.');
     let n = 0;
     for (const { item, p, date } of todo) {

@@ -12,12 +12,13 @@ const DOC = require('./documents');
 const X = require('./text');
 const { parsePeopleFile } = require('./import');
 const SKEL = require('./skeleton');
+const AGENT = require('./ai/agent');
 
 const MAX_FILE = 80 * 1024 * 1024;
 const toBuffer = (d) => { const b = Buffer.isBuffer(d) ? d : ArrayBuffer.isView(d) ? Buffer.from(d.buffer, d.byteOffset, d.byteLength) : Buffer.from(d || []); if (b.length > MAX_FILE) throw new Error('Plik jest za duży (limit 80 MB).'); return b; };
 const okBlocks = (list) => (Array.isArray(list) ? list : []).filter((b) => b && ((b.k === 'p' && typeof b.text === 'string') || (b.k === 't' && Array.isArray(b.rows)) || b.k === 'break'));
 
-module.exports = function register({ handle, store, uid, dataDir, visibleTo, groupOf, exportFile, htmlToPdf, attachDocument }) {
+module.exports = function register({ handle, store, uid, dataDir, visibleTo, groupOf, exportFile, htmlToPdf, attachDocument, aiChain, others }) {
   const dir = path.join(dataDir, 'szablony');
   const fileOf = (tpl) => path.join(dir, path.basename(String(tpl.file || '')));
   const drafts = new Map(); // szkice szablonów – plik źródłowy tylko w pamięci, do zapisania szablonu
@@ -89,9 +90,11 @@ module.exports = function register({ handle, store, uid, dataDir, visibleTo, gro
     for (const o of others || []) { const r = o.data ? await READ.readDocument(o.name, toBuffer(o.data)) : { blocks: okBlocks(o.blocks) }; const texts = []; const walk = (bs) => bs.forEach((b) => { if (b.k === 'p') { if (b.text.trim()) texts.push(b.text); } else if (b.k === 't') b.rows.forEach((row) => row.forEach((c) => (c.blocks ? walk(c.blocks) : texts.push(c.text || '')))); }); walk(r.blocks); samples.push(texts); }
     const r = OWN.detect(structure, { person, others: samples });
     const pictures = (await DOCX.images(pkg, 1)).length;
-    const token = keepDraft({ buffer: await DOCX.save(pkg, { template: true }), person, templateId: '' });
+    const token = keepDraft({ buffer: await DOCX.save(pkg, { template: true }), person, templateId: '', scan: src.kind === 'skan' });
     const scope = r.fields.some((f) => /^(person|marks)\./.test(f.source)) || person ? 'participant' : 'group';
-    return { token, name: OWN.cleanLabel(titleOf(structure) || name.replace(/\.[^.]+$/, '')), kind: src.kind, scope, pictures, people: found.people.length, compared: samples.length, ...view(r) };
+    // osoba z dokumentu, jeśli jest w kartotece – jej wypełniony druk można zachować jako poprzedni dokument
+    const key = person && person.lastName && PEOPLE.nameKey(person); const known = key ? store.list('participants').filter((p) => PEOPLE.nameKey(p) === key && (!p.birthDate || !person.birthDate || p.birthDate === person.birthDate)) : [];
+    return { token, sampleOf: known.length === 1 ? { id: known[0].id, name: X.fullName(known[0]) } : null, name: OWN.cleanLabel(titleOf(structure) || name.replace(/\.[^.]+$/, '')), kind: src.kind, scope, pictures, people: found.people.length, compared: samples.length, ...view(r) };
   });
   const titleOf = (structure) => { const body = structure.find((p) => p.part === 'body'); const ps = OWN.paragraphs([body]).filter((p) => p.text.trim()).slice(0, 8); const c = ps.find((p) => p.align === 'center' && p.text.length < 120 && (p.bold || p.text === p.text.toUpperCase())) || ps.find((p) => p.bold && p.text.length < 120); const t = c ? c.text.replace(/\s+/g, ' ').trim() : ''; return t && t === t.toUpperCase() ? t.charAt(0) + t.slice(1).toLowerCase() : t; };
 
@@ -143,8 +146,32 @@ module.exports = function register({ handle, store, uid, dataDir, visibleTo, gro
     // jedna pozycja zestawu = jeden własny dokument
     if (t.replaces) for (const o of store.list('templates')) if (o.id !== t.id && o.replaces === t.replaces && (o.role || '') === (t.role || '')) { o.replaces = ''; store.put('templates', o); }
     if (old && old !== file) { try { fs.unlinkSync(path.join(dir, path.basename(old))); } catch (_) { /* brak */ } }
+    if (payload.sample) keepSample(t, payload.sample);
     drafts.delete(payload.token);
     return { template: t };
+  });
+  // Wypełniony druk, z którego powstał wzór, zapisany jako wcześniejszy dokument tej osoby: następny przejmie z niego
+  // to, czego nie ma w karcie ani w dzienniku (z oznaczeniem „sprawdź”).
+  function keepSample(t, { participantId, values }) {
+    if (t.scope !== 'participant' || !store.get('participants', participantId) || !values) return;
+    const data = {}; const date = (src) => { const f = t.fields.find((x) => x.source === src); return (f && values[f.id] && PEOPLE.anyDate(String(values[f.id].text || ''))) || ''; };
+    for (const f of t.fields) { const v = values[f.id]; if (!v || (f.type === 'table') !== Array.isArray(v.rows)) continue; data[f.id] = f.type === 'check' ? { on: !!v.on } : f.type === 'table' ? { rows: v.rows.map((r) => f.cols.map((_, i) => String(r[i] || ''))) } : { text: String(v.text || ''), auto: false }; }
+    const to = date('doc.to') || date('doc.date'); store.put('assessments', { id: uid(), type: 'own', templateId: t.id, participantId, groupIds: [], role: t.role || store.settings.role || '', date: date('doc.date') || to, from: date('doc.from') || to, to, data, notes: '', imported: true });
+  }
+  // Agent AI: nazwy i źródła pól, wskazówki, przeoczone miejsca i błędy odczytu skanu. Do modelu idzie tekst po pseudonimizacji;
+  // gdy nie wiadomo, czyje dane są w dokumencie, tekst najpierw zatwierdza użytkownik (chyba że model działa na tym komputerze).
+  handle('own:agent', async ({ token, name, paras, fields, confirmed }) => {
+    const d = draft(token); const local = store.settings.ai.provider === 'local'; const person = d.person && d.person.lastName && { ...d.person, disability: d.person.disNumber ? { number: d.person.disNumber } : null }; const rest = others();
+    const hide = (s) => DOC.pseudonymize(String(s || ''), person || {}, rest).text;
+    const P = (paras || []).slice(0, 1500).map((p) => ({ i: Number(p.i), text: (p.segs || []).map((s) => (s.f ? AGENT.mark(s.f) : hide(s.t))).join('') })).filter((p) => p.text.trim());
+    const F = OWN.cleanFields(fields).map((f) => ({ ...f, sample: hide((fields.find((x) => x.id === f.id) || {}).sample) }));
+    const text = [...P.map((p) => p.text), ...F.map((f) => (f.sample ? `${f.label}: ${f.sample}` : ''))].filter(Boolean).join('\n');
+    const leaks = DOC.findLeaks(text, person || {}, rest);
+    if (leaks.length && !local) throw new Error(`Strażnik prywatności zatrzymał wysyłkę: w dokumencie zostały dane osobowe (${leaks.join(', ')}). Pola rozpoznane bez AI zostają – popraw je ręcznie.`);
+    const chain = aiChain(store.list('participants'));
+    if (!person && !d.templateId && !confirmed && !local) return { review: text };
+    const r = await AGENT.refineTemplate(chain, { title: hide(name), paras: P, fields: F.filter((f) => f.type === 'text' || f.type === 'long'), sources: OWN.SOURCES, scan: !!d.scan });
+    return { ...r, provider: chain.used.label };
   });
   handle('own:remove', (id) => {
     const t = tplOf(id);
@@ -182,7 +209,7 @@ module.exports = function register({ handle, store, uid, dataDir, visibleTo, gro
       const t = tplOf(templateId);
       if (t.scope === 'participant' && !store.get('participants', participantId)) throw new Error('Wybierz uczestnika.');
       const day = date || X.today(); const r = role || store.settings.role || '';
-      const a = { id: uid(), type: 'own', templateId, participantId: t.scope === 'participant' ? participantId : null, groupIds: t.scope === 'group' ? groupOf(r).map((p) => p.id) : [], role: r, date: day, from: from || day, to: to || day, data: {}, notes: '' };
+      const a = { id: uid(), type: 'own', templateId, participantId: t.scope === 'participant' ? participantId : null, groupIds: t.scope === 'group' ? groupOf(r, from || day, to || day).map((p) => p.id) : [], role: r, date: day, from: from || day, to: to || day, data: {}, notes: '' };
       OWN.refresh(a, t, ctxOf(a));
       // to, czego nie ma w karcie ani w ocenach, przechodzi z poprzedniego dokumentu tej osoby – z oznaczeniem „sprawdź”
       const prev = store.list('assessments').filter((x) => x.type === 'own' && x.templateId === templateId && (x.participantId || null) === a.participantId).sort((x, y) => String(y.date).localeCompare(String(x.date)))[0];

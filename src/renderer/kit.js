@@ -1,5 +1,5 @@
 'use strict';
-/* global UI, icon, api, state, render, go, field, errToast, fullName, fmtDate, plural, roleId, roleDef, roleWs, wsShort, wsById, groupOf, showPreview, rerenderKeep, openAssess, openPlan, openOwnNew, editOwn, openIntake, editParticipant, autoGrow, cap, monthLabel, ownPreviewSheet, saveAssessSoon, savePlanSoon */
+/* global UI, icon, api, state, render, go, field, errToast, fullName, fmtDate, plural, roleId, roleDef, roleWs, wsShort, wsById, groupOf, workMonth, hasMonthGroups, showPreview, rerenderKeep, openAssess, openPlan, openOwnNew, editOwn, openIntake, editParticipant, autoGrow, cap, monthLabel, ownPreviewSheet, saveAssessSoon, savePlanSoon */
 // Trzy proste kroki: 1) kit – Moje dokumenty (zaznaczam, co mnie obowiązuje: gotowy szablon albo mój dokument),
 // 2) dane uczestników (intake.js), 3) prepare – Przygotuj komplet: wszystkie dokumenty dla wszystkich osób jednym kliknięciem.
 
@@ -76,9 +76,9 @@ function viewKit() {
 
 // ───────── krok 3: Przygotuj komplet ─────────
 function prepState() {
-  const ids = kitItems().map((c) => c.id); const grp = groupOf(roleId()).map((p) => p.id);
+  const ids = kitItems().map((c) => c.id); const grp = groupOf(roleId()).map((p) => p.id); // osoby z grupy miesiąca roboczego
   // zmiana roli albo zestawu = nowy wybór
-  const key = `${roleId()}|${ids.join()}|${grp.join()}`;
+  const key = `${roleId()}|${workMonth()}|${ids.join()}|${grp.join()}`;
   if (!state.prep || state.prep.key !== key) state.prep = { key, docs: new Set(ids.filter((id) => id !== 'complex')), dates: {}, periods: {}, people: new Set(grp), result: null, busy: null };
   return state.prep;
 }
@@ -130,7 +130,7 @@ function viewPrepare() {
         h('section', { class: 'card card-pad' }, h('h3', null, '1. Dokumenty'),
           items.map((c) => h('div', { class: 'prep-doc', 'data-prep': c.id }, h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: P.docs.has(c.id), onchange: (e) => { if (e.target.checked) P.docs.add(c.id); else P.docs.delete(c.id); rerenderKeep(); } }), h('span', null, h('b', null, c.own ? c.ownName : c.title), h('small', null, `${c.scope === 'group' ? 'dla grupy' : 'dla każdej osoby'} · ${perText(P.periods[c.id] || c.period)}`))),
             h('input', { class: 'input prep-date', type: 'date', title: 'Dowolny dzień z okresu, którego dotyczy dokument', value: P.dates[c.id] || c.date, onchange: setDate(c) })))),
-        h('section', { class: 'card card-pad' }, h('div', { class: 'prep-head' }, h('h3', null, '2. Uczestnicy'), h('div', { class: 'spacer' }), list.length ? [h('button', { class: 'btn plain sm', onclick: () => ppl(true) }, 'wszyscy'), h('button', { class: 'btn plain sm', onclick: () => ppl(false) }, 'nikt')] : null),
+        h('section', { class: 'card card-pad' }, h('div', { class: 'prep-head' }, h('h3', null, hasMonthGroups() ? `2. Uczestnicy – ${monthLabel(workMonth() + '-01')}` : '2. Uczestnicy'), h('div', { class: 'spacer' }), hasMonthGroups() ? h('button', { class: 'btn plain sm', onclick: () => go('month') }, 'zmień grupę') : null, list.length ? [h('button', { class: 'btn plain sm', onclick: () => ppl(true) }, 'wszyscy'), h('button', { class: 'btn plain sm', onclick: () => ppl(false) }, 'nikt')] : null),
           list.length ? h('div', { class: 'prep-people' }, list.map((p) => { const l = lack(p); return h('div', { class: 'prep-person' }, h('label', { class: 'check' }, h('input', { type: 'checkbox', 'data-who': p.id, checked: P.people.has(p.id), onchange: (e) => { if (e.target.checked) P.people.add(p.id); else P.people.delete(p.id); rerenderKeep(); } }), `${p.lastName} ${p.firstName}`), l.length ? h('button', { class: 'chip orange', title: 'Uzupełnij kartę uczestnika', onclick: () => editParticipant(p) }, `brak: ${l.join(', ')}`) : null); }))
             : h('div', { class: 'empty' }, h('p', null, 'Nie ma jeszcze uczestników. Wrzuć ich dotychczasowe dokumenty, a karty wypełnią się same.')),
           h('button', { class: 'btn sm', onclick: () => openIntake() }, iconEl('upload', 13), 'Dodaj z dokumentów')))),

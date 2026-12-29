@@ -1,7 +1,7 @@
 {
   "name": "sheherezada",
   "productName": "Sheherezada",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Sheherezada – dokumenty warsztatu terapii zajęciowej dla psychologa, logopedy i terapeutów pracowni: plany pracy (miesięczne szczegółowe, roczne ogólne), oceny półroczne i roczne, modyfikacje IPR i oceny kompleksowe. Dane uczestników zostają na komputerze.",
   "main": "src/main/main.js",
   "author": "z0z6",

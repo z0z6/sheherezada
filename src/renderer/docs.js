@@ -1,5 +1,5 @@
 'use strict';
-/* global UI, icon, api, state, render, go, field, errToast, aiOn, aiReady, aiName, needAi, autoGrow, fullName, fmtDate, todayIso, plural, wsById, realWorkshops, workWorkshops, generalWs, skillsOf, scaleLabel, OCR, rerenderKeep */
+/* global UI, icon, api, state, render, go, field, errToast, aiOn, aiReady, aiName, needAi, autoGrow, fullName, fmtDate, todayIso, plural, wsById, myWsId, allDocs, isSpec, roleWs, realWorkshops, workWorkshops, generalWs, skillsOf, scaleLabel, OCR, rerenderKeep */
 // Dokumenty i skany: zdjęcia, zrzuty ekranu i PDF-y (orzeczenia, poprzednie arkusze ocen, IPR, opinie).
 // 1) OCR na tym komputerze (Tesseract, język polski) – obrazy nigdy nie są wysyłane,
 // 2) odczyt danych osobowych, stopnia i symboli niepełnosprawności, poziomów umiejętności i celów,
@@ -87,7 +87,7 @@ async function toReview(text) {
     D.text = text;
     D.parsed = await api.docParse(D.type, text, D.participantId);
     D.personal = { ...D.parsed.personal };
-    if (!D.participantId) D.personal.workshopId = (realWorkshops()[0] || {}).id || '';
+    if (!D.participantId) D.personal.workshopId = myWsId() || (allDocs() ? (realWorkshops()[0] || {}).id : '') || '';
     D.disability = D.parsed.disability ? { ...D.parsed.disability } : null;
     D.date = D.parsed.date || todayIso();
     D.pickLevels = Object.fromEntries(D.parsed.levels.map((l) => [l.skillId, true]));
@@ -190,7 +190,7 @@ function viewDocReview() {
       inp('firstName', 'Imię'), inp('lastName', 'Nazwisko'),
       field('Płeć', segmented([{ value: 'm', label: 'Mężczyzna' }, { value: 'k', label: 'Kobieta' }], P.gender || (existing && existing.gender) || 'm', (v) => { P.gender = v; }), { gridColumn: 'span 2' }),
       inp('birthDate', 'Data urodzenia', { type: 'date' }), inp('pesel', 'PESEL', { maxlength: 11 }),
-      field('Pracownia', select([{ value: '', label: existing ? '— bez zmian —' : '— nieprzypisany —' }, ...realWorkshops().map((w) => ({ value: w.id, label: w.name }))], P.workshopId || '', (v) => { P.workshopId = v; }, { style: 'width:100%' }), { gridColumn: 'span 2' })),
+      !allDocs() && !isSpec(roleWs()) ? null : field('Pracownia', select([{ value: '', label: existing ? '— bez zmian —' : '— nieprzypisany —' }, ...realWorkshops().map((w) => ({ value: w.id, label: w.name }))], P.workshopId || '', (v) => { P.workshopId = v; }, { style: 'width:100%' }), { gridColumn: 'span 2' })),
     inp('address', 'Adres zamieszkania'),
     existing ? h('label', { class: 'check', style: { marginTop: '6px' } }, h('input', { type: 'checkbox', checked: D.overwrite, onchange: (e) => { D.overwrite = e.target.checked; } }), 'Nadpisz dane już wpisane w karcie (domyślnie uzupełniane są tylko puste pola)') : null);
 

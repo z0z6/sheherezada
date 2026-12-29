@@ -19,6 +19,7 @@ const { renderDocx, renderHtml, renderBody, FONT_FALLBACK } = require('./render'
 const IPR = require('./ipr');
 const TPL = require('./templates');
 const VAULT = require('./vault');
+const TRANSFER = require('./transfer');
 const { computeDeadlines } = require('./deadlines');
 const { ROLES } = require('./workshops-default');
 const { EXTRA } = require('./workshops-extra');
@@ -27,7 +28,11 @@ const OWN = require('./own');
 const registerKit = require('./ipc-kit');
 const KIT = require('./kit');
 const SKEL = require('./skeleton');
+const AF = require('./agent-fields');
+const { fillFields } = require('./ai/agent');
 const compat = require('./compat');
+const Groups = require('../renderer/groups');
+const registerCleanup = require('./cleanup');
 
 const APP_NAME = 'Sheherezada';
 app.setName(APP_NAME);
@@ -212,8 +217,6 @@ function must(kind, id) {
   return x;
 }
 const workshopOf = (id) => { const w = store.workshop(id); if (!w) throw new Error('Nie znaleziono pracowni – mogła zostać usunięta z profili.'); return w; };
-// Grupa profilu: uczestnicy pracowni albo – u psychologa i logopedy – uczestnicy objęci ich wsparciem
-// (gdy nikogo nie zaznaczono: wszyscy aktywni uczestnicy).
 // Widoczność dokumentów: po wybraniu roli psycholog, logopeda i każda pracownia widzą tylko swoje plany,
 // oceny i wzory. Dokumenty bez roli (sprzed podziału na role) widzą wszyscy; widok kierownika (shell.allDocs) – wszystko.
 function visibleTo(role) {
@@ -221,17 +224,17 @@ function visibleTo(role) {
   if (!s.role || (s.shell && s.shell.allDocs)) return true;
   return !role || role === s.role;
 }
+// shared – dokument innej roli wczytany świadomie z pliku (transfer.js)
+const sees = (doc, key) => !!doc.shared || visibleTo(doc[key]);
 function mustSee(doc, key) {
-  if (!visibleTo(doc[key])) throw new Error('Ten dokument należy do innej roli. Zmień rolę albo włącz widok kierownika w Ustawieniach.');
+  if (!sees(doc, key)) throw new Error('Ten dokument należy do innej roli. Zmień rolę albo włącz widok kierownika w Ustawieniach.');
   return doc;
 }
 
-function groupOf(workshopId) {
-  const w = store.workshop(workshopId);
-  const active = store.list('participants').filter((p) => p.active !== false);
-  if (w && w.kind === 'specialist') { const marked = active.filter((p) => (p.support || []).includes(workshopId)); return marked.length ? marked : active; }
-  return active.filter((p) => p.workshopId === workshopId);
-}
+// Grupa profilu – psycholog i logopeda: uczestnicy objęci ich wsparciem (gdy nikogo nie zaznaczono: wszyscy aktywni).
+// Pracownia: osoby wybrane na miesiące z okresu from–to (bez okresu – na miesiąc roboczy), patrz renderer/groups.js.
+const workMonth = () => Groups.workMonth(store.settings.shell, X.today());
+function groupOf(workshopId, from, to) { return store.groupFor(workshopId, from || workMonth(), to || from).list; }
 
 function planCtx(plan) {
   const workshop = workshopOf(plan.workshopId);
@@ -251,7 +254,7 @@ function assessCtx(a) {
 
 function planListItem(pl) {
   const w = store.workshop(pl.workshopId);
-  return { id: pl.id, type: pl.type, from: pl.from, to: pl.to, theme: pl.theme, workshop: w ? w.name : '(usunięta pracownia)', workshopId: pl.workshopId, days: pl.days.length, updatedAt: pl.updatedAt };
+  return { id: pl.id, type: pl.type, from: pl.from, to: pl.to, theme: pl.theme, workshop: w ? w.name : '(usunięta pracownia)', workshopId: pl.workshopId, days: pl.days.length, updatedAt: pl.updatedAt, shared: !!pl.shared };
 }
 
 function assessListItem(a) {
@@ -259,7 +262,7 @@ function assessListItem(a) {
   const w = store.workshop(a.role);
   const all = a.type === 'tpl' && TPL.def(a.templateId) && TPL.def(a.templateId).scope === 'all';
   const name = all ? 'Warsztat – wszystkie pracownie' : ['tpl', 'own'].includes(a.type) && !a.participantId ? `Grupa – ${w ? w.short || w.name : 'warsztat'}` : p ? X.fullName(p) : '(usunięty uczestnik)';
-  return { id: a.id, type: a.type, ownName: a.type === 'own' ? ((own.template(a) || {}).name || '(usunięty szablon)') : undefined, templateId: a.templateId || '', from: a.from, to: a.to, date: a.date, participantId: a.participantId, role: a.role || '', scope: a.scope || '', name, updatedAt: a.updatedAt };
+  return { id: a.id, type: a.type, ownName: a.type === 'own' ? ((own.template(a) || {}).name || '(usunięty szablon)') : undefined, templateId: a.templateId || '', from: a.from, to: a.to, date: a.date, participantId: a.participantId, role: a.role || '', scope: a.scope || '', name, updatedAt: a.updatedAt, shared: !!a.shared };
 }
 
 // Wspólne wykończenie modelu: zmiany terapeuty w szablonie (zestaw dokumentów) i jednolity szkielet wizualny.
@@ -413,15 +416,21 @@ function registerVaultIpc() {
     if (!v) throw new Error('Wybierz plik ponownie.');
     v.payload = await VAULT.unseal(v.buf, password);
     if ((v.payload.dataVersion || 1) > require('./store').DATA_VERSION) throw new Error('Dane pochodzą z nowszej wersji Sheherezady – zaktualizuj aplikację.');
-    return vaultSummary(v.payload);
+    return { ...vaultSummary(v.payload), ...TRANSFER.contents(v.payload, store) };
   });
-  handle('vault:apply', (token, mode) => {
+  // mode: 'select' – wybrane dane i osoby (sel), 'replace' – odtworzenie całego pliku, 'merge' – dołączenie całości
+  handle('vault:apply', (token, mode, sel) => {
     const v = vaultPending.get(token);
     if (!v || !v.payload) throw new Error('Najpierw odszyfruj plik.');
-    if (mode !== 'replace' && mode !== 'merge') throw new Error('Wybierz sposób wczytania.');
+    if (!['select', 'replace', 'merge'].includes(mode)) throw new Error('Wybierz sposób wczytania.');
     // kopia obecnych danych na wypadek pomyłki (w folderze danych, obok pliku danych)
     const backup = path.join(dataDir, `sheherezada-dane.przed-wczytaniem-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
     fs.writeFileSync(backup, JSON.stringify(store.data), { mode: 0o600 });
+    if (mode === 'select') {
+      const r = TRANSFER.apply(v.payload, store, sel || {});
+      writeScans(r.scans); own.writeFiles(r.files); vaultPending.delete(token);
+      return { ...r.counts, backup: path.basename(backup) };
+    }
     const counts = store.importData(v.payload.data, mode);
     counts.scans = writeScans(v.payload.scans);
     own.writeFiles(v.payload.templates);
@@ -472,7 +481,7 @@ function attachDocument({ participantId, personal, disability, doc, scans, overw
 function createPlan({ type, workshopId, date, theme, participantIds }, save = true) {
   const workshop = workshopOf(workshopId);
   const general = workshop.kind === 'specialist' ? null : store.general();
-  const participants = Array.isArray(participantIds) ? participantIds.map((id) => store.get('participants', id)).filter(Boolean) : groupOf(workshopId);
+  const participants = Array.isArray(participantIds) ? participantIds.map((id) => store.get('participants', id)).filter(Boolean) : groupOf(workshopId, date, type === 'year' ? KIT.periodOf({ type: 'plan', plan: 'year' }, date).to : date);
   const plan = PL.generatePlan({ id: uid(), type, start: date, workshop, general: general && general.id !== workshop.id ? general : null, participants, marks: store.data.marks, settings: store.settings, seed: Math.floor(Math.random() * 1e9), theme });
   return save ? store.put('plans', plan) : plan;
 }
@@ -485,7 +494,8 @@ function createAssessment({ type, participantId, participant: sample, date, role
     let r = role || store.settings.role;
     if (d.roles && !d.roles.includes(r)) r = d.roles[0];
     const participant = d.scope === 'participant' ? sample || must('participants', participantId) : null;
-    const group = d.scope === 'group' ? groupOf(r) : [];
+    const per = TPL.periodFor(d.period, date || X.today());
+    const group = d.scope === 'group' ? groupOf(r, per.from, per.to) : [];
     return put(TPL.newTemplateDoc(uid(), { templateId, participant, date: date || X.today(), role: r, group, workshops: store.workshops, marks: store.data.marks, settings: store.settings }));
   }
   const participant = sample || must('participants', participantId);
@@ -507,7 +517,7 @@ function refreshDoc(a, all) {
 }
 function registerKitIpc() {
   registerKit({
-    handle, store, groupOf, createPlan, createAssessment, refreshDoc, emit, previewModel: preview,
+    handle, store, groupOf, workMonth, createPlan, createAssessment, refreshDoc, emit, previewModel: preview,
     modelOf: (doc, { custom }) => (doc.months || doc.weeks ? { model: planModel(doc, custom) } : assessDoc(doc, custom, doc.participantId ? doc._sample : null)),
     renderDoc: async (kind, doc, format) => {
       if (kind === 'plans') { const title = PL.planTitle(doc, store.workshop(doc.workshopId)); return { name: title, buffer: await modelBuffer(planModel(doc), format, title) }; }
@@ -532,8 +542,9 @@ function handle(channel, fn) {
 }
 
 function registerIpc() {
-  own = registerOwn({ handle, store, uid, dataDir, visibleTo, groupOf, exportFile, htmlToPdf, attachDocument });
+  own = registerOwn({ handle, store, uid, dataDir, visibleTo, groupOf, exportFile, htmlToPdf, attachDocument, aiChain, others });
   registerKitIpc();
+  registerCleanup({ handle, store, visibleTo, dataDir, scansDir, planItem: planListItem, assessItem: assessListItem, nameOf: X.fullName });
 
   handle('app:info', () => ({ ownSources: OWN.SOURCES.map(({ id, group, label }) => ({ id, group, label })), name: APP_NAME, version: app.getVersion(), platform: process.platform, legacy: compat.legacy, dataDir, portable: !!portableDir,
     roles: ROLES, templates: EXTRA.map((w) => ({ id: w.id, name: w.name })), engagement: AS.ENGAGEMENT, cooperation: AS.COOPERATION, dzialy: AS.DZIALY, zat: AS.ZAT,
@@ -679,6 +690,9 @@ function registerIpc() {
     try { fs.rmSync(path.join(scansDir(), path.basename(id)), { recursive: true, force: true }); } catch (_) { /* brak */ }
     return true;
   });
+  // grupa miesiąca: kto jest pod opieką pracowni w danym miesiącu
+  handle('groups:get', () => store.data.groups || {});
+  handle('groups:set', (workshopId, month, ids) => { if (!visibleTo(workshopId)) throw new Error('Możesz wybrać grupę tylko dla swojej pracowni.'); return store.setMonthGroup(workshopId, month, ids); });
   handle('participants:importFile', async (workshopId) => {
     const r = await dialog.showOpenDialog(win, {
       title: 'Wybierz plik z listą uczestników',
@@ -704,7 +718,7 @@ function registerIpc() {
   });
 
   // ── plany pracy ──
-  handle('plans:list', () => store.list('plans').filter((p) => visibleTo(p.workshopId)).map(planListItem));
+  handle('plans:list', () => store.list('plans').filter((p) => sees(p, 'workshopId')).map(planListItem));
   handle('plans:get', (id) => mustSee(must('plans', id), 'workshopId'));
   handle('plans:group', (workshopId) => groupOf(workshopId).map((p) => p.id));
   handle('plans:create', (o) => createPlan(o));
@@ -744,7 +758,7 @@ function registerIpc() {
   });
 
   // ── oceny okresowe i kompleksowe ──
-  handle('assessments:list', () => store.list('assessments').filter((a) => visibleTo(a.role)).map(assessListItem));
+  handle('assessments:list', () => store.list('assessments').filter((a) => sees(a, 'role')).map(assessListItem));
   handle('assessments:get', (id) => mustSee(must('assessments', id), 'role'));
   handle('assessments:create', (o) => createAssessment(o));
   handle('assessments:save', (a, refresh) => {
@@ -801,6 +815,21 @@ function registerIpc() {
     const r = await proposeConclusions(chain, { sections, person: c.person, refName: X.refName(c.person), type: a.type, ipr, stance, notes: a.notes, disability: DOC.describeDisability(c.person.disability) });
     return { ...r, provider: chain.used.label };
   });
+  // Agent wypełnia pola dokumentu (własny wzór, wzór warsztatu, modyfikacja IPR, plan roczny) – z faktów z programu.
+  // Zwraca propozycję; do dokumentu trafia dopiero to, co użytkownik przyjmie (ai:fillAccept).
+  const fillDoc = (kind, id) => { const doc = mustSee(must(kind, id), kind === 'plans' ? 'workshopId' : 'role'); return { doc, role: doc.workshopId || doc.role || store.settings.role }; };
+  handle('ai:fill', async (kind, id) => {
+    const { doc, role } = fillDoc(kind, id); const template = doc.type === 'own' ? own.template(doc) : null;
+    if (doc.type === 'own' && !template) throw new Error('Wzór tego dokumentu został usunięty.');
+    const person = doc.participantId ? must('participants', doc.participantId) : null;
+    const group = (doc.participantIds || doc.groupIds || []).map((x) => store.get('participants', x)).filter(Boolean);
+    const previous = doc.type === 'own' ? store.list('assessments').filter((x) => x.type === 'own' && x.id !== doc.id && x.templateId === doc.templateId && (x.participantId || null) === (doc.participantId || null)).sort((x, y) => String(y.date).localeCompare(String(x.date)))[0] : null;
+    const title = kind === 'plans' ? 'Roczny plan pracy' : doc.type === 'own' ? template.name : doc.type === 'tpl' ? TPL.def(doc.templateId).title : 'Modyfikacja indywidualnego programu rehabilitacji';
+    const chain = aiChain(store.list('participants'));
+    const items = await fillFields(chain, { title, scope: person ? 'participant' : 'group', own: doc.type === 'own', fields: AF.collect(doc, { template, previous }), facts: AF.facts(doc, { person, group, settings: store.settings, workshops: store.workshops, marks: store.data.marks, role }), person, refName: person ? X.refName(person) : '' });
+    return { items, provider: chain.used.label };
+  });
+  handle('ai:fillAccept', (kind, id, items) => { const { doc } = fillDoc(kind, id); if (!AF.accept(doc, items)) throw new Error('Nie zaznaczono żadnej treści.'); return store.put(kind, doc); });
   handle('ai:plan', async (id) => {
     const plan = must('plans', id);
     const c = planCtx(plan);

@@ -6,10 +6,13 @@
 const X = require('./text');
 const AS = require('./assessment');
 const TPL = require('./templates');
+const PL = require('./planner');
 
 const BASE = [
+  { id: 'plan-week', type: 'plan', plan: 'week', title: 'Plan tygodniowy', icon: 'list', scope: 'group', group: 'Plany', desc: 'Zajęcia dzień po dniu na jeden tydzień' },
   { id: 'plan-month', type: 'plan', plan: 'month', title: 'Plan miesięczny', icon: 'calendar', scope: 'group', group: 'Plany', desc: 'Dzień po dniu: godziny, zajęcia, cele, metody i praca indywidualna' },
   { id: 'plan-year', type: 'plan', plan: 'year', title: 'Plan roczny', icon: 'route', scope: 'group', group: 'Plany', desc: 'Miesiąc po miesiącu: tematyka, wydarzenia, zajęcia i cele' },
+  { id: 'month', type: 'month', title: 'Ocena miesięczna', icon: 'moon', scope: 'participant', group: 'Oceny uczestników', desc: 'Robocza ocena postępów z dziennika za jeden miesiąc' },
   { id: 'half', type: 'half', title: 'Ocena półroczna', icon: 'half', scope: 'participant', group: 'Oceny uczestników', desc: 'Indywidualne efekty rehabilitacji – z dziennika ocen' },
   { id: 'year', type: 'year', title: 'Ocena roczna', icon: 'sun', scope: 'participant', group: 'Oceny uczestników', desc: 'Okresowa ocena realizacji indywidualnego programu rehabilitacji' },
   { id: 'iprmod', type: 'iprmod', title: 'Modyfikacja IPR', icon: 'compass', scope: 'participant', group: 'Oceny uczestników', desc: 'Decyzje o celach i nowe cele w trzech działach programu' },
@@ -39,16 +42,20 @@ function kitOf(settings, role) {
 }
 
 // ───────────── okresy ─────────────
-const defaultDate = (item, today) => {
+// month – miesiąc roboczy (grupa miesiąca): dotyczy planów miesięcznych
+const defaultDate = (item, today, month) => {
   const d = X.parseIso(today); const y = d.getFullYear(), m = d.getMonth();
   if (item.plan === 'year') return X.iso(new Date(m >= 9 ? y + 1 : y, 0, 1, 12));
   if (['tpl:plan-roczny-pracowni', 'tpl:psych-program'].includes(item.id)) return X.iso(new Date(m >= 9 ? y + 1 : y, 0, 1, 12));
+  if ((item.plan === 'month' || item.id === 'tpl:plan-pracowni') && month) return month === today.slice(0, 7) ? today : `${month}-01`;
   if (item.plan === 'month' || item.id === 'tpl:plan-pracowni') return d.getDate() > 20 ? X.iso(new Date(y, m + 1, 1, 12)) : today;
   return today;
 };
 function periodOf(item, date) {
+  if (item.plan === 'week') return PL.planRange('week', date);
   if (item.type === 'plan') return item.plan === 'year' ? { from: X.iso(new Date(X.parseIso(date).getFullYear(), X.parseIso(date).getMonth(), 1, 12)), to: X.iso(new Date(X.parseIso(date).getFullYear(), X.parseIso(date).getMonth() + 12, 0, 12)) } : AS.periodFor('month', date);
   if (item.type === 'tpl') return TPL.periodFor(TPL.def(item.templateId).period, date);
+  if (item.type === 'own' && /tygodn/i.test(item.title)) return PL.planRange('week', date);
   if (item.type === 'own') return AS.periodFor(/miesi/i.test(item.title) ? 'month' : /p[óo]łrocz/i.test(item.title) ? 'half' : 'year', date);
   return AS.periodFor(item.type, date);
 }
@@ -111,7 +118,7 @@ function missingFor(doc, { person, template, settings, workshops, marks }) {
       if (f.type === 'table') { if (!(v.rows || []).some((r) => r.some((x, i) => String(x || '').trim() && !(f.cols[i] || {}).auto))) out.push(f.label); continue; }
       if (v.carried) out.push(`${f.label} (z poprzedniego dokumentu – sprawdź)`); else if (!String(v.text || '').trim()) out.push(f.label); else if (f.inflected && v.auto !== false) out.push(`${f.label} – popraw końcówkę`);
     }
-  } else if (person && ['half', 'year', 'iprmod', 'complex', 'tpl'].includes(doc.type)) {
+  } else if (person && ['month', 'half', 'year', 'iprmod', 'complex', 'tpl'].includes(doc.type)) {
     const has = marks.some((m) => m.participantId === person.id && m.date >= doc.from && m.date <= doc.to);
     if (!has) out.push('oceny w dzienniku za ten okres');
   }

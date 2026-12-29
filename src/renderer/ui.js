@@ -36,7 +36,8 @@
 
   function sheet({ title, subtitle, body, actions = [], wide = false, onClose }) {
     const root = document.getElementById('sheet-root');
-    const close = () => { overlay.classList.remove('show'); setTimeout(() => overlay.remove(), 220); if (onClose) onClose(); };
+    let working = false; // drugie kliknięcie w trakcie zapisu albo zamykania nie wykonuje akcji ponownie
+    const close = () => { working = true; overlay.classList.remove('show'); setTimeout(() => overlay.remove(), 220); if (onClose) onClose(); };
     const panel = h('div', { class: 'sheet' + (wide ? ' wide' : '') },
       h('div', { class: 'sheet-head' },
         h('div', null, h('h2', null, title), subtitle ? h('p', { class: 'muted' }, subtitle) : null),
@@ -44,7 +45,12 @@
       h('div', { class: 'sheet-body' }, body),
       actions.length ? h('div', { class: 'sheet-actions' }, actions.map((a) => h('button', {
         class: 'btn ' + (a.kind || ''),
-        onclick: async () => { if (a.onClick) { const r = await a.onClick(); if (r === false) return; } close(); }
+        onclick: async () => {
+          if (working) return;
+          working = true;
+          try { if (a.onClick && (await a.onClick()) === false) { working = false; return; } } catch (e) { working = false; throw e; }
+          close();
+        }
       }, a.label))) : null);
     const overlay = h('div', { class: 'sheet-overlay', onmousedown: (e) => { if (e.target === overlay) close(); } }, panel);
     root.appendChild(overlay);

@@ -1,12 +1,14 @@
 # Sheherezada
 
-Sheherezada to aplikacja desktopowa dla **warsztatów terapii zajęciowej (WTZ)**. Działa na Windows 10/11, Windows 7/8.1 i Linuksie. Wcześniej nazywała się WTZ Helper. Jest siostrą Djina: ma baśniową okładkę – Księżniczkę Sheherezadę z magiczną lampą pod rozgwieżdżonym niebem pustyni, w karminowo-złotych barwach – i prosty ekran kafelków, z którego od razu tworzy się gotowy dokument. Obszar roboczy ma motywy znane z Djina: tryb systemowy, jasny albo ciemny i jeden z sześciu kolorów przewodnich.
+Sheherezada to aplikacja desktopowa dla **warsztatów terapii zajęciowej (WTZ)**. Działa na Windows 10/11, Windows 7/8.1 i Linuksie. Wcześniej nazywała się WTZ Helper. Jest siostrą Djina: ma baśniową okładkę – Księżniczkę Sheherezadę z magiczną lampą pod rozgwieżdżonym niebem pustyni, w karminowo-złotych barwach – i prosty ekran kolorowych kafelków, z którego od razu tworzy się gotowy dokument. Obszar roboczy ma motywy znane z Djina: tryb systemowy, jasny albo ciemny i jeden z sześciu kolorów przewodnich.
 
 ![Okładka](docs/zrzuty/1-okladka.jpg)
 
 ## Dla kogo
 
-Na ekranie kafelków wybierasz swoją **rolę**. Ustawia ona profil, z którego powstają dokumenty: bank zajęć do planów, obszary ocen i grupę uczestników.
+Przy pierwszym uruchomieniu wybierasz na dużych kafelkach swoją **rolę**. Ustawia ona profil, z którego powstają dokumenty: bank zajęć do planów, obszary ocen i grupę uczestników. Aplikacja **trzyma się tego wyboru** – nie pokazuje innych ról, pracowni ani ich funkcji. Rolę można zmienić w *Ustawienia → Ogólne → Zmień rolę*.
+
+![Wybór roli](docs/zrzuty/9-wybor-roli.jpg)
 
 Rola decyduje też, **czyje dokumenty widać**. Psycholog widzi tylko swoje plany, oceny i wzory, logopeda – swoje, a terapeuta pracowni – tylko dokumenty swojej pracowni (bez planów i ocen innych pracowni oraz wzorów psychologa). Dziennik ocen, nowe plany i Profile i zajęcia też pokazują tylko własny profil (i wspólne „Umiejętności ogólne”). Kierownik albo rada programowa może włączyć w *Ustawieniach* **widok kierownika** – wtedy widać dokumenty wszystkich ról i zbiór rocznych planów pracowni.
 
@@ -29,9 +31,59 @@ Każdy obszar jest przypisany do działu IPR według Standardów funkcjonowania 
 
 Dodatkowo obszar może mieć podpunkt oceny gotowości do zatrudnienia (a–d). Zajęcia sezonowe mają przypisane miesiące, np. wysiew nasion od lutego do kwietnia, a stroiki w listopadzie i grudniu.
 
-![Kafelki](docs/zrzuty/2-kafelki.jpg)
+## Pierwsze kroki
 
-## Trzy kroki: zaznacz, dodaj dane, przygotuj komplet
+1. **Rola** – jeden kafelek.
+2. **Uczestnicy** – wrzucasz ich dotychczasowe dokumenty, skany albo zdjęcia (albo wpisujesz dane ręcznie). Dodajesz wszystkich, którzy chodzą na zajęcia.
+3. **Grupa miesiąca** (tylko pracownie) – zaznaczasz, kto jest pod Twoją opieką np. w styczniu. Psycholog i logopeda nie mają tego kroku.
+
+Potem otwierają się kafelki.
+
+### Grupa miesiąca
+
+Plany pracy, oceny miesięczne, dziennik i komplet powstają dla osób wybranych na dany miesiąc. Miesiąc zmieniasz strzałkami na ekranie kafelków; po 20. dniu Sheherezada sama proponuje następny. Gdy miesiąc nie ma jeszcze wybranej grupy, podpowiada najbliższy wybrany (albo osoby przypisane do pracowni) i czeka na zatwierdzenie. Dokumenty za dłuższy okres (plan roczny, sprawozdanie) obejmują wszystkie osoby z wybranych miesięcy. Jeśli zmienisz grupę po utworzeniu planu, w planie pojawi się przycisk *Wczytaj grupę miesiąca*.
+
+![Grupa miesiąca](docs/zrzuty/28-grupa-miesiaca.jpg)
+
+### Kafelki
+
+Kafelki są pogrupowane według rodzaju pracy: uczestnicy, plany pracy, oceny, IPR i diagnoza, komplet i wzory, aplikacja. Kolor oznacza grupę. Własne szablony też mają swoje kafelki. **Dostosuj kafelki** pozwala ukryć te, z których nie korzystasz, i w każdej chwili je przywrócić; każda rola ma własny układ.
+
+| | |
+|---|---|
+| ![Kafelki](docs/zrzuty/2-kafelki.jpg) | ![Dostosuj kafelki](docs/zrzuty/30-dostosuj-kafelki.jpg) |
+
+### Mój wzór czy od podstaw
+
+Kafelek dokumentu najpierw pyta: **Masz gotowy wzór tego dokumentu?**
+
+- **Tak, mam swój wzór** – wrzucasz dokument, który obowiązuje w Twoim WTZ (Word, PDF, skan albo zdjęcie, może być wypełniony). Sheherezada odtwarza jego układ, zamienia zmienne miejsca na pola i nadaje mu wspólny wygląd. Potem od razu wypełnia następny dokument: dane z karty i dziennika wpisują się same, a resztę podpowiada wrzucony dokument tej osoby (z oznaczeniem „sprawdź”). Następnym razem kafelek proponuje Twój wzór.
+- **Nie, przygotuj od podstaw** – dokument powstaje z danych uczestników, dziennika ocen i banku zajęć.
+
+*Nie pytaj więcej o ten dokument* zapamiętuje wybór; cofniesz go w *Ustawienia → Ogólne → Pytaj znowu*.
+
+**Agent AI** (jeśli jest włączony w Centrum AI) pomaga w obu przypadkach: we wzorze poprawia nazwy pól, dobiera źródła danych, wskazuje przeoczone miejsca i błędy odczytu skanu, a w dokumencie proponuje treść. Zawsze tylko proponuje – przyjmujesz zaznaczone pozycje. Dostaje tekst bez danych osobowych; gdy nie da się ustalić, czyje dane są we wrzuconym dokumencie, najpierw pokazuje tekst do sprawdzenia. Bez AI wszystko działa dalej, tylko bez redakcji treści.
+
+![Mój wzór czy od podstaw](docs/zrzuty/31-moj-wzor.jpg)
+
+## Zapisz i odczytaj dane
+
+Praca zapisuje się sama na komputerze. Przyciski **Zapisz** i **Odczytaj** u góry okna służą do kopii i przenoszenia danych w jednym zaszyfrowanym pliku `.shz`.
+
+Przy odczycie wybierasz, **co** wczytać (karty, dokumenty i skany, dziennik ocen, oceny efektów terapii, modyfikacje IPR, oceny kompleksowe, inne dokumenty, plany, własne wzory) i **których uczestników**. Plik z innej pracowni nie wchodzi w całości: zaznaczone są tylko dane uczestników, plany i wzory trzeba dołączyć świadomie, a bank zajęć i grupy miesięczne innej pracowni nie są wczytywane. Osoby wpisane na obu komputerach łączą się po PESEL-u albo imieniu, nazwisku i dacie urodzenia; w istniejącej karcie uzupełniają się tylko puste pola. Wczytane oceny innej roli są widoczne na liście ocen. Cały plik (*Odtwórz cały plik*) można odtworzyć tylko w tej samej roli.
+
+![Wybór danych z pliku](docs/zrzuty/32-wybor-danych.jpg)
+
+## Usuwanie danych
+
+- **Kilka naraz:** na listach planów, ocen i uczestników zaznaczasz pozycje (Shift + klik – cały zakres) i klikasz *Usuń zaznaczone*. Pole w nagłówku zaznacza całą listę. Tak samo zdejmiesz pliki wrzucone przez pomyłkę w *Dodaj uczestników*.
+- **Wszystko:** kafelek *Usuwanie danych* zbiera w jednym miejscu uczestników, wczytane dokumenty i skany, plany, oceny, dziennik (miesiącami), własne szablony i kopie danych na dysku. Zaznaczasz pojedyncze pozycje, całe grupy albo wszystko. Ustawienia warsztatu i bank zajęć zostają.
+
+Przed usunięciem widać dokładnie, ile czego zniknie. Usuwania nie da się cofnąć, dlatego przy większej liczbie pozycji trzeba wpisać słowo USUŃ, a obok jest przycisk do zapisania zaszyfrowanej kopii. Rola usuwa tylko swoje plany, oceny i dziennik; uczestnicy są wspólni, więc z osobą znikają też jej dokumenty z innych ról (okno podaje ich liczbę).
+
+![Usuwanie danych](docs/zrzuty/29-usuwanie-danych.jpg)
+
+## Komplet dokumentów: zaznacz, dodaj dane, przygotuj
 
 1. **Moje dokumenty** – terapeuta, psycholog albo logopeda zaznacza dokumenty, które go obowiązują. Przy każdym wybiera:
    - **gotowy szablon** – przyjmuje go (*Zobacz* pokazuje przykład),
@@ -54,7 +106,7 @@ Rubryki druku „Umiejętność – Ocena” wypełniają się z dziennika, gdy 
 
 ## Dokumenty z kafelków
 
-Pojedyncze dokumenty są na ekranie głównym pod *Wszystkie zadania*.
+Każdy dokument ma swój kafelek na ekranie głównym.
 
 **Plany pracy grupy**
 
@@ -127,7 +179,7 @@ Wszystko zapisuje się jako **DOCX** i **PDF**.
 
 ## Wzory warsztatu
 
-Czwarta kolumna kafelków to dokumenty według wzorów stosowanych w warsztacie. Zbudowano je na podstawie przekazanej dokumentacji psychologa i rady programowej – z niej pochodzi wyłącznie układ i treść wzorów, bez żadnych danych osobowych. Kafelki zależą od roli (psycholog widzi swoje wzory, pracownie – plan pracy pracowni, roczny plan pracowni i kwestionariusz), a **Biblioteka wzorów** zawiera wszystkie:
+Część kafelków to dokumenty według wzorów stosowanych w warsztacie. Zbudowano je na podstawie przekazanej dokumentacji psychologa i rady programowej – z niej pochodzi wyłącznie układ i treść wzorów, bez żadnych danych osobowych. Kafelki zależą od roli (psycholog widzi swoje wzory, pracownie – plan pracy pracowni, roczny plan pracowni i kwestionariusz), a **Biblioteka wzorów** zawiera wszystkie:
 
 | Wzór | Dla | Co podpowiada Sheherezada |
 |---|---|---|
@@ -145,7 +197,7 @@ Teksty automatyczne odświeża przycisk **Z ocen**; tekst poprawiony ręcznie zo
 
 | | |
 |---|---|
-| ![Kafelki wzorów](docs/zrzuty/2b-kafelki-wzory.jpg) | ![Biblioteka wzorów](docs/zrzuty/10-wzory.jpg) |
+| ![Biblioteka wzorów](docs/zrzuty/10-wzory.jpg) | |
 | ![Ocena psychologiczna](docs/zrzuty/12-ocena-psychologiczna.jpg) | ![Dokument oceny psychologicznej](docs/zrzuty/13-ocena-psychologiczna-dokument.jpg) |
 | ![IPR psychologa](docs/zrzuty/14-ipr-psycholog.jpg) | ![Kwestionariusz oceny kompleksowej](docs/zrzuty/11-kwestionariusz.jpg) |
 | ![Plan pracy pracowni](docs/zrzuty/15-plan-pracowni.jpg) | ![Dokument planu pracowni](docs/zrzuty/16-plan-pracowni-dokument.jpg) |
@@ -156,7 +208,7 @@ Teksty automatyczne odświeża przycisk **Z ocen**; tekst poprawiony ręcznie zo
 
 ## Dodawanie uczestników z dokumentów
 
-Kafelek **Dodaj z dokumentów** (albo *Uczestnicy → Z dokumentów*): wrzucasz naraz wiele dotychczasowych plików albo cały folder, a Sheherezada odczytuje **imię i nazwisko, datę urodzenia oraz rodzaj i stopień niepełnosprawności**.
+Kafelek **Dodaj uczestników** (albo *Uczestnicy → Z dokumentów*): wrzucasz naraz wiele dotychczasowych plików albo cały folder, a Sheherezada odczytuje **imię i nazwisko, datę urodzenia oraz rodzaj i stopień niepełnosprawności**.
 
 - **Rodzaje plików:** Word (`.docx`, `.docm` i stary `.doc`), LibreOffice (`.odt`), `.rtf`, `.txt`, `.html`, PDF, skany i zdjęcia (JPG, PNG, WEBP), wykazy w tabeli Worda, Excelu i CSV. Skan wklejony do pliku Word też jest odczytywany.
 - **Zdjęcia i skany** przechodzą OCR na komputerze: prostowanie krzywych stron i perspektywy, wyrównanie cieni, strony zeskanowane bokiem, tabele i kratki ☒/☐.
@@ -196,11 +248,11 @@ Oceny wystawia się w siatce *umiejętność × uczestnik* za dany dzień. Kto n
 
 ## Dodatki
 
-Na dole ekranu kafelków są:
+Pozostałe kafelki:
 
-- **Uczestnicy** – karta z orzeczeniem, dostosowaniami, celami IPR (z obszarem i działem) i wsparciem psychologa i logopedy. Import z dokumentów, Excela, CSV, XML albo wklejonej tabeli (także kolumny ze stopniem i symbolem).
+- **Karty uczestników** – karta z orzeczeniem, dostosowaniami, celami IPR (z obszarem i działem) i wsparciem psychologa i logopedy. Import z dokumentów, Excela, CSV, XML albo wklejonej tabeli (także kolumny ze stopniem i symbolem).
 - **Dokumenty i skany** – OCR orzeczeń i poprzednich ocen działa na komputerze (Tesseract, pdf.js).
-- **Profil i bank zajęć** – obszary, umiejętności, działy IPR, zajęcia z miesiącami, rozkład dnia specjalisty. Są też szablony pracowni z WTZ Helpera: plastyczna, stolarska, komputerowa, krawiecka, ceramiczna.
+- **Mój bank zajęć** – obszary, umiejętności, działy IPR, zajęcia z miesiącami, rozkład dnia specjalisty. Są też szablony pracowni z WTZ Helpera: plastyczna, stolarska, komputerowa, krawiecka, ceramiczna.
 - **Centrum AI** i **Ustawienia** – nagłówek warsztatu, skład rady, tytuły dokumentów, skala i zdania opisów, stanowiska rady, rozkład dnia, tematy miesięcy.
 
 Działają też plany dzienne i tygodniowe oraz ocena miesięczna.
@@ -219,11 +271,11 @@ Działają też plany dzienne i tygodniowe oraz ocena miesięczna.
 ## Dane
 
 - Wszystko jest w jednym pliku `sheherezada-dane.json` w folderze danych (*Ustawienia → Ogólne*).
-- **Zaszyfrowany plik z danymi** (*Ustawienia → Ogólne → Dane*) – wszystkie wprowadzone i przetworzone dane (uczestnicy, oceny cząstkowe, plany, oceny, modyfikacje IPR, dokumenty ze wzorów, własne szablony, profile, ustawienia dokumentów i skany) w jednym pliku `.shz`, do przeniesienia na inny komputer:
+- **Zaszyfrowany plik z danymi** (przyciski *Zapisz* i *Odczytaj* albo *Ustawienia → Ogólne → Dane*) – wszystkie wprowadzone i przetworzone dane (uczestnicy, oceny cząstkowe, plany, oceny, modyfikacje IPR, dokumenty ze wzorów, własne szablony, profile, ustawienia dokumentów i skany) w jednym pliku `.shz`, do przeniesienia na inny komputer:
   - klucz z hasła wyprowadza **Argon2id** (RFC 9106: 128 MiB pamięci, 3 przebiegi, 4 tory, losowa sól 32 B), dane szyfruje **AES-256-GCM** z losowym nonce i kontrolą integralności – każda zmiana pliku albo złe hasło kończy się odmową,
   - w jawnej części pliku są tylko parametry szyfrowania (bez nazw, dat i liczby rekordów); zawartość jest skompresowana przed szyfrowaniem,
   - hasło musi mieć co najmniej 14 znaków i przejść ocenę siły; najprościej użyć **„Wygeneruj silne hasło”** (120 bitów). Hasło nie jest nigdzie zapisywane – bez niego danych nie da się odzyskać. Przekaż je inną drogą niż plik,
-  - na drugim komputerze: *Wczytaj z pliku…* → hasło → podgląd zawartości → **Dołącz do moich danych** (nowsza wersja dokumentu wygrywa, brakujące oceny i umiejętności się dopisują) albo **Zastąp moje dane**. Obecne dane trafiają wcześniej do kopii w folderze danych. Konta i klucze AI nie są przenoszone.
+  - na drugim komputerze: *Odczytaj* → hasło → wybór danych i uczestników albo **Odtwórz cały plik**. Obecne dane trafiają wcześniej do kopii w folderze danych. Konta i klucze AI nie są przenoszone.
 - Wersja przenośna trzyma dane obok pliku `.exe`, w folderze „Sheherezada - dane”.
 - **Dane z WTZ Helpera przenoszą się same** przy pierwszym uruchomieniu: uczestnicy, oceny, plany i skany. Profile gospodarstwa domowego i ogrodniczej dostają nową treść, ale zachowują dotychczasowe umiejętności, więc stare oceny nie giną. Nowe profile ról są dodawane.
 
@@ -259,7 +311,9 @@ Struktura:
 - `docx.js` + `xml.js` – edycja plików Worda bez utraty układu, podgląd HTML/PDF; `own.js` – własne szablony (wykrywanie pól, źródła danych, wypełnianie, strażnik); `ipc-own.js` – kanały `intake:*` i `own:*`,
 - `kit.js`, `ipc-kit.js`, `src/renderer/kit.js` – zestaw dokumentów roli, zmiany szablonów, komplet; `skeleton.js` – jednolity wygląd (dokumenty Sheherezady i własne `.docx`),
 - `src/renderer/layout.js` – układ skanów i PDF-ów (prostowanie, linie, tabele, kratki); `intake.js` – dodawanie z dokumentów; `own.js` – ekrany szablonów,
-- `src/renderer/shell.js` i `shell.css` – okładka, kafelki, wybór roli, pasek górny; `scene.js` – ilustracje SVG (okładka, godło),
+- `src/main/transfer.js` + `src/renderer/transfer.js` – wybiórcze wczytywanie pliku `.shz`; `src/main/ai/agent.js`, `src/main/agent-fields.js`, `src/renderer/agent.js` – pytanie o wzór i agent dokumentów,
+- `src/renderer/groups.js` – grupa miesiąca i miesiąc roboczy (wspólne dla okna i procesu głównego), `month.js` – ekran grupy; `bulk.js` + `src/main/cleanup.js` – zaznaczanie i usuwanie danych,
+- `src/renderer/shell.js` i `shell.css` – okładka, wybór roli, pierwsze kroki, kafelki, pasek górny; `scene.js` – ilustracje SVG (okładka, godło),
 - `src/renderer/app.js` – obszar roboczy: plany, oceny, modyfikacja IPR, terminy, dziennik, uczestnicy, profile, Centrum AI, ustawienia,
 - `test/run-tests.js`, `test/e2e.js`, `test/seed.js` (dane pokazowe).
 

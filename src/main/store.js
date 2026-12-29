@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { WORKSHOPS, OLD_SCHEDULES } = require('./workshops-default');
+const Groups = require('../renderer/groups');
 const MODES = ['none', 'local', 'codex', 'gemini', 'claude-code', 'api'];
 
 // Skala ocen cząstkowych: stopień opanowania umiejętności (0–4).
@@ -95,7 +96,7 @@ const DEFAULT_SETTINGS = {
   profile: { name: '', title: 'terapeuta zajęciowy', institution: '', city: '' },
   kits: {}, // zestawy dokumentów ról (kit.js): { [rola]: { items, custom } }
   role: '', // rola użytkownika = id profilu (psycholog, logopeda, multimedialna, gospodarstwo, artystyczna, ogrodnicza)
-  shell: { cover: true, hints: true },
+  shell: { cover: true, hints: true, month: '', monthSet: '', tiles: {}, source: {} }, // month – miesiąc roboczy (groups.js), tiles – ukryte kafelki: { [rola]: [id] }, source – zapamiętany wybór „mój wzór / od podstaw”: { [rola]: { [id pozycji]: 'own' | 'scratch' } }
   ai: {
     provider: 'none',
     order: ['codex', 'gemini', 'claude-code'],
@@ -146,6 +147,7 @@ const DEFAULT_DATA = {
   plans: [],
   marks: [], // oceny cząstkowe: { id, participantId, workshopId, skillId, date, level }
   assessments: [],
+  groups: {}, // grupy miesięczne pracowni: { [id pracowni]: { 'RRRR-MM': [id uczestników] } } – renderer/groups.js
   templates: [] // własne szablony: { id, name, role, scope, fields, tables, file } – pliki .docx w folderze „szablony”
 };
 
@@ -222,6 +224,15 @@ function migrate(data) {
   return data;
 }
 
+// Dane z pliku sprowadzone do obecnej wersji (domyślne wartości i migracja) – bez zmiany oryginału.
+function normalize(incoming) {
+  if (!incoming || typeof incoming !== 'object' || !Array.isArray(incoming.participants)) throw new Error('Plik nie zawiera danych Sheherezady.');
+  if ((incoming.version || 1) > DATA_VERSION) throw new Error('Dane pochodzą z nowszej wersji Sheherezady – zaktualizuj aplikację.');
+  const inc = migrate(deepMerge(clone(DEFAULT_DATA), clone(incoming)));
+  if (!Array.isArray(inc.workshops)) inc.workshops = clone(WORKSHOPS);
+  return inc;
+}
+
 const COLLECTIONS = ['participants', 'plans', 'assessments', 'templates'];
 
 class Store {
@@ -291,13 +302,34 @@ class Store {
     this.save();
     return obj;
   }
-  remove(kind, id) {
-    this.data[kind] = this.list(kind).filter((x) => x.id !== id);
-    if (kind === 'participants') {
-      this.data.marks = this.data.marks.filter((m) => m.participantId !== id);
-      this.data.assessments = this.data.assessments.filter((a) => a.participantId !== id);
+  remove(kind, id) { this.list(kind); this.removeMany({ [kind]: [id] }); }
+  // Usuwanie wielu pozycji jednym zapisem. Z uczestnikiem znikają jego oceny cząstkowe, oceny okresowe i miejsce w grupach.
+  // marks – Set wpisów dziennika, documents – Map: id uczestnika → Set id dokumentów z jego karty.
+  removeMany({ marks, documents, ...lists }) {
+    const D = this.data;
+    for (const kind of COLLECTIONS) if ((lists[kind] || []).length) { const gone = new Set(lists[kind]); D[kind] = D[kind].filter((x) => !gone.has(x.id)); }
+    const people = new Set(lists.participants || []);
+    if (people.size) {
+      D.marks = D.marks.filter((m) => !people.has(m.participantId));
+      D.assessments = D.assessments.filter((a) => !people.has(a.participantId));
+      for (const months of Object.values(D.groups || {})) for (const [m, ids] of Object.entries(months)) { const left = ids.filter((id) => !people.has(id)); if (left.length || !ids.length) months[m] = left; else delete months[m]; }
     }
+    if (marks && marks.size) D.marks = D.marks.filter((m) => !marks.has(m));
+    if (documents) for (const p of D.participants) { const gone = documents.get(p.id); if (gone) p.documents = (p.documents || []).filter((d) => !gone.has(d.id)); }
     this.save();
+  }
+
+  // ── grupy miesięczne ──
+  groupFor(workshopId, from, to) { return Groups.resolve(this.data.groups, this.data.participants, this.workshop(workshopId), from, to); }
+  setMonthGroup(workshopId, month, ids) {
+    const w = this.workshop(workshopId);
+    if (!w || w.general || w.kind === 'specialist') throw new Error('Grupę miesiąca wybiera się tylko dla pracowni.');
+    if (!Groups.isMonth(month)) throw new Error('Nieprawidłowy miesiąc.');
+    const known = new Set(this.data.participants.map((p) => p.id));
+    if (!this.data.groups) this.data.groups = {};
+    this.data.groups[workshopId] = { ...(this.data.groups[workshopId] || {}), [month]: [...new Set(ids || [])].filter((id) => known.has(id)) };
+    this.save();
+    return this.data.groups;
   }
 
   // Dodaje lub aktualizuje uczestników z importu (klucz: PESEL albo nazwisko + imię + data urodzenia).
@@ -348,10 +380,7 @@ class Store {
   // Wczytanie danych z innego komputera. mode 'replace' – zastępuje wszystko (oprócz ustawień AI tego komputera);
   // mode 'merge' – dołącza: nowsza wersja dokumentu wygrywa (updatedAt), brakujące oceny cząstkowe i umiejętności się dopisują.
   importData(incoming, mode) {
-    if (!incoming || typeof incoming !== 'object' || !Array.isArray(incoming.participants)) throw new Error('Plik nie zawiera danych Sheherezady.');
-    if ((incoming.version || 1) > DATA_VERSION) throw new Error('Dane pochodzą z nowszej wersji Sheherezady – zaktualizuj aplikację.');
-    const inc = migrate(deepMerge(clone(DEFAULT_DATA), clone(incoming)));
-    if (!Array.isArray(inc.workshops)) inc.workshops = clone(WORKSHOPS);
+    const inc = normalize(incoming);
     const ai = clone(this.data.settings.ai);
     const counts = { participants: 0, plans: 0, assessments: 0, marks: 0, workshops: 0, templates: 0 };
     if (mode === 'replace') {
@@ -367,6 +396,8 @@ class Store {
           if (!cur) { this.data[kind].push(x); counts[kind]++; } else if (String(x.updatedAt || '') > String(cur.updatedAt || '')) { Object.keys(cur).forEach((k) => delete cur[k]); Object.assign(cur, x); counts[kind]++; }
         }
       }
+      // grupy miesięczne: miesiące, których tu jeszcze nie wybrano
+      for (const [wid, months] of Object.entries(inc.groups || {})) this.data.groups[wid] = { ...months, ...(this.data.groups[wid] || {}) };
       this.data.settings.kits = { ...((inc.settings || {}).kits || {}), ...(this.data.settings.kits || {}) };
       this.data.participants.sort((a, b) => `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`, 'pl'));
       const key = (m) => `${m.participantId}|${m.skillId}|${m.date}`;
@@ -391,4 +422,4 @@ class Store {
   }
 }
 
-module.exports = { Store, DEFAULT_SETTINGS, DATA_VERSION, migrate, mergeProfile, SCALE, PHRASES, STANCES, SCHEDULE, THEMES, IPR_REASONS };
+module.exports = { Store, DEFAULT_SETTINGS, DATA_VERSION, migrate, normalize, mergeProfile, SCALE, PHRASES, STANCES, SCHEDULE, THEMES, IPR_REASONS };
