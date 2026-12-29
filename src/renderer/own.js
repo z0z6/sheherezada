@@ -1,14 +1,14 @@
 'use strict';
-/* global UI, icon, api, state, render, go, field, errToast, fullName, fmtDate, plural, roleId, roleWs, wsShort, wsById, groupOf, todayIso, isoDate, parseIso, reloadData, autoGrow, touchAssess, saveAssessSoon, showAssess, previewAssess, exportAssess, exportedToast, rerenderKeep, keepScroll, allDocs, Layout, dropArea, pickFiles, isTextFile, bytesOf */
+/* global aiReady, aiOn, needAi, agentRun, agentSwitch, agentBtn, agentStart, UI, icon, api, state, render, go, field, errToast, fullName, fmtDate, plural, roleId, roleWs, wsShort, wsById, groupOf, todayIso, isoDate, parseIso, reloadData, autoGrow, touchAssess, saveAssessSoon, showAssess, previewAssess, exportAssess, exportedToast, rerenderKeep, keepScroll, allDocs, Layout, dropArea, pickFiles, isTextFile, bytesOf */
 // Moje szablony: z dotychczasowego dokumentu warsztatu (Word, skan, zdjęcie, PDF) powstaje szablon z polami.
 // 1) ownNew – wczytanie dokumentu (i opcjonalnie drugiego egzemplarza do porównania),
 // 2) ownEdit – poprawianie pól wprost na podglądzie dokumentu,
 // 3) ownDoc – wypełnianie: dane z karty uczestnika, ustawień i dziennika ocen wpisują się same.
 
-const ownNewState = (slot) => ({ main: null, others: [], busy: null, slot: slot || null });
+const ownNewState = (slot) => ({ main: null, others: [], busy: null, slot: slot || null, agent: aiReady() });
 // slot – pozycja zestawu, którą ma zastąpić dokument terapeuty (bez niej: dodatkowy dokument)
 function openOwnNew(slot) { state.ownNew = ownNewState(slot && slot.id ? slot : null); return go('ownNew'); }
-const ownBack = () => go('kit');
+const ownBack = () => (state.ownNew && state.ownNew.slot && state.ownNew.slot.flow ? window.Shell.goHome() : go('kit'));
 
 // plik → { name, data } albo { name, blocks } (skan po OCR; nieczytelne odręczne wpisy zamieniają się w kropki)
 async function ownRead(f, onProgress) {
@@ -32,7 +32,9 @@ function viewOwnNew() {
       const main = await ownRead(S.main, tick); const others = [];
       for (const f of S.others) { S.busy = `Porównuję z: ${f.name}`; render(); others.push(await ownRead(f, tick)); }
       const r = await api.ownAnalyze({ ...main, others });
-      openOwnEdit({ ...r, name: S.slot ? S.slot.title : r.name, scope: S.slot ? S.slot.scope : r.scope, role: roleId(), desc: '', replaces: S.slot ? S.slot.id : '', look: 'jednolity', confidence: main.confidence });
+      const useAgent = S.agent && aiReady();
+      openOwnEdit({ ...r, flow: S.slot && S.slot.flow, agentAfter: useAgent, name: S.slot ? S.slot.title : r.name, scope: S.slot ? S.slot.scope : r.scope, role: roleId(), desc: '', replaces: S.slot ? S.slot.id : '', look: 'jednolity', confidence: main.confidence });
+      if (useAgent) await ownAgent(state.ownEdit);
     } catch (e) { errToast(e); S.busy = null; render(); }
   };
   // sama zamiana pliku na Word (bez robienia szablonu)
@@ -42,15 +44,16 @@ function viewOwnNew() {
     S.busy = null; render();
   };
   return h('div', null,
-    h('div', { class: 'toolbar' }, h('button', { class: 'icon-btn', title: 'Wróć do moich dokumentów', onclick: ownBack, html: icon('chevronL', 18) }), h('h1', null, S.slot ? `Mój dokument: ${S.slot.title}` : 'Mój dokument')),
+    h('div', { class: 'toolbar' }, h('button', { class: 'icon-btn', title: 'Wróć do moich dokumentów', onclick: ownBack, html: icon('chevronL', 18) }), h('h1', null, S.slot ? `Mój wzór: ${S.slot.title}` : 'Mój wzór dokumentu')),
     h('div', { class: 'page editor' },
       S.busy ? h('div', { class: 'card card-pad', style: { display: 'flex', gap: '12px', alignItems: 'center' } }, spinner(20), h('div', { style: { flex: 1 } }, h('b', null, S.busy), h('div', { class: 'muted small' }, 'Odczyt działa na tym komputerze – dokument nie jest nigdzie wysyłany.'), h('div', { class: 'progress' }, h('div', { id: 'own-bar', style: { width: '0%' } })))) : [
         h('div', { class: 'own-zones' },
-          zone('1. Wrzuć swój dokument', 'Word (.docx, .doc), LibreOffice, RTF, PDF, skan albo zdjęcie. Może być wypełniony – dane osoby zamienią się na pola.', S.main ? [S.main] : [], (fs) => { if (fs[0]) { S.main = fs[0]; if (fs.length > 1) S.others.push(...fs.slice(1, 4)); render(); } }, true, 'doc'),
+          zone('1. Wrzuć dokument obowiązujący w Twoim WTZ', 'Word (.docx, .doc), LibreOffice, RTF, PDF, skan albo zdjęcie. Może być wypełniony – dane osoby zamienią się na pola.', S.main ? [S.main] : [], (fs) => { if (fs[0]) { S.main = fs[0]; if (fs.length > 1) S.others.push(...fs.slice(1, 4)); render(); } }, true, 'doc'),
           zone('2. Drugi taki sam druk (opcjonalnie)', 'Ten sam dokument innej osoby. Porównanie pokaże dokładnie, co jest stałe, a co się zmienia.', S.others, (fs) => { S.others = [...S.others, ...fs].slice(0, 4); render(); }, true, 'copy')),
+        agentSwitch(S.agent, (v) => { S.agent = v; }, 'Agent AI rozpozna pola, poprawi ich nazwy i podpowie, skąd brać dane. Dostaje tekst bez nazwisk, dat urodzenia, PESEL-u i adresów.', 'Pola rozpozna sama Sheherezada, bez AI. Agent AI może jej pomóc.'),
         h('div', { class: 'action-bar' }, h('div', { class: 'muted small', style: { flex: 1 } }, iconEl('info', 13), ' Najwierniejszy szablon powstaje z pliku Word (.docx): zostają czcionki, tabele, logo i stopki. Ze skanu odtwarzam tekst, tabele i miejsca do wpisania.'),
           h('button', { class: 'btn lg', id: 'own-convert', disabled: !S.main, title: 'Tylko zamień ten plik na dokument Word w wyglądzie warsztatu', onclick: convert }, iconEl('doc', 16), 'Tylko zamień na Word'),
-          h('button', { class: 'btn primary lg', id: 'own-run', disabled: !S.main, onclick: run }, iconEl('wand', 16), 'Utwórz szablon'))]));
+          h('button', { class: 'btn primary lg', id: 'own-run', disabled: !S.main, onclick: run }, iconEl('wand', 16), 'Odwzoruj dokument'))]));
 }
 
 // ───────── edytor szablonu ─────────
@@ -121,6 +124,7 @@ function viewOwnEdit() {
         field('Nazwa pola', h('input', { class: 'input full', value: f.label, onchange: (e) => { f.label = e.target.value.trim() || f.label; redraw(); } })),
         f.type === 'table' ? field('Kolumny', h('div', { class: 'muted small' }, f.cols.map((c) => c.label + (c.auto ? ' (numer sam)' : '')).join(' · '))) : null,
         f.type === 'text' || f.type === 'long' ? [field('Skąd wartość?', srcSelect(f)), field('Rodzaj', segmented([{ value: 'text', label: 'krótki tekst' }, { value: 'long', label: 'dłuższy opis' }], f.type, (v) => { f.type = v; redraw(); }))] : null,
+        f.type === 'text' || f.type === 'long' ? field('Wskazówka przy wypełnianiu', h('textarea', { class: 'input full', rows: 2, placeholder: 'np. 3–4 zdania o samodzielności przy posiłkach', value: f.hint || '', onchange: (e) => { f.hint = e.target.value.trim(); } })) : null,
         f.inflected ? h('p', { class: 'muted small' }, 'W dokumencie to słowo było odmienione – przy wypełnianiu popraw końcówkę (np. „Jana Kowalskiego”).') : null,
         f.type !== 'table' ? h('button', { class: 'btn plain sm', onclick: () => change(() => ownUnfield(E, f.id)) }, iconEl('x', 12), 'To nie pole – przywróć stały tekst') : null) : null);
   };
@@ -129,16 +133,18 @@ function viewOwnEdit() {
   const r = roleWs();
   const save = async (force) => {
     try {
-      const res = await api.ownSave({ ...ownPayload(E), name: E.name, desc: E.desc, role: E.role, scope: E.scope, replaces: E.replaces, look: E.look, force });
+      const res = await api.ownSave({ ...ownPayload(E), name: E.name, desc: E.desc, role: E.role, scope: E.scope, replaces: E.replaces, look: E.look, force, sample: E.sampleOf && E.keepSample !== false && E.scope === 'participant' ? { participantId: E.sampleOf.id, values: ownSample(E) } : null });
       if (res.leaks) { E.leaks = Object.fromEntries(res.leaks.map((l) => [l.i, l.what])); redraw(); ownLeaksSheet(res.leaks, () => save(true)); return; }
-      state.ownEdit = null; if (roleId()) { await loadKit(); const id = E.replaces || 'own:' + res.template.id; const c = state.kit.catalog.find((x) => x.own === res.template.id); if (c && !c.on) await api.kit.save([...state.kit.items, c.id]); else if (!c) await api.kit.save([...state.kit.items, id]); } UI.toast('Gotowe – ten dokument jest w Twoim zestawie', 'success', 3000); await go(roleId() ? 'kit' : 'templates');
+      const flow = E.flow; state.ownEdit = null; if (roleId()) { await loadKit(); const id = E.replaces || 'own:' + res.template.id; const c = state.kit.catalog.find((x) => x.own === res.template.id); if (c && !c.on) await api.kit.save([...state.kit.items, c.id]); else if (!c) await api.kit.save([...state.kit.items, id]); } UI.toast(flow ? 'Wzór gotowy – teraz wypełnimy pierwszy dokument' : 'Gotowe – ten dokument jest w Twoim zestawie', 'success', 3000); await go(flow ? 'assessments' : roleId() ? 'kit' : 'templates');
+      if (flow) ownDocSheet(state.own.find((x) => x.id === res.template.id) || res.template, { agent: E.agentAfter });
     } catch (e) { errToast(e); }
   };
   return h('div', null,
     h('div', { class: 'toolbar' }, h('button', { class: 'icon-btn', title: 'Wróć bez zapisywania', onclick: () => UI.sheet({ title: 'Wyjść bez zapisywania?', body: h('p', null, 'Zmiany w szablonie przepadną.'), actions: [{ label: 'Zostań' }, { label: 'Wyjdź', kind: 'danger', onClick: () => { api.ownCancel(E.token); state.ownEdit = null; go(roleId() ? 'kit' : 'templates'); } }] }), html: icon('chevronL', 18) }),
       h('h1', null, E.id ? 'Popraw szablon' : 'Sprawdź szablon'), h('div', { class: 'spacer' }),
+      aiOn() ? h('button', { class: 'btn ai', id: 'own-agent', title: 'Agent AI poprawi nazwy pól, dobierze źródła danych i wskaże przeoczone miejsca', onclick: () => { if (needAi()) ownAgent(E); } }, iconEl('sparkles', 14), 'Rozpoznaj z AI') : null,
       h('button', { class: 'btn', onclick: async () => { try { ownPreviewSheet(await api.ownPreview({ ...ownPayload(E), name: E.name, role: E.role, look: E.look })); } catch (e) { errToast(e); } } }, iconEl('eye', 14), 'Podgląd'),
-      h('button', { class: 'btn primary', id: 'own-save', onclick: (e) => UI.busy(e.currentTarget, () => save(false), 'Zapisuję…') }, iconEl('check', 14), 'Zapisz szablon')),
+      h('button', { class: 'btn primary', id: 'own-save', onclick: (e) => UI.busy(e.currentTarget, () => save(false), 'Zapisuję…') }, iconEl('check', 14), E.flow ? 'Zapisz i wypełnij' : 'Zapisz szablon')),
     h('div', { class: 'page own-page' },
       E.confidence && E.confidence < 70 ? h('div', { class: 'note-box warn' }, iconEl('warn', 16), h('div', null, 'Skan jest słabo czytelny – sprawdź tekst uważnie. Ołówek przy akapicie pozwala poprawić pomyłki.')) : null,
       E.people > 1 ? h('div', { class: 'note-box warn' }, iconEl('warn', 16), h('div', null, 'W dokumencie są dane kilku osób. Upewnij się, że żadne nazwisko nie zostało w stałym tekście.')) : null,
@@ -151,11 +157,42 @@ function viewOwnEdit() {
           field('Wygląd', segmented([{ value: 'jednolity', label: 'jednolity' }, { value: 'druk', label: 'jak w druku' }], E.look || 'jednolity', (v) => { E.look = v; })),
           roleId() && state.kit ? field('Używaj zamiast szablonu', select([{ value: '', label: '— dodatkowy dokument —' }, ...state.kit.catalog.filter((c) => c.type !== 'own').map((c) => ({ value: c.id, label: c.title }))], E.replaces || '', (v) => { E.replaces = v; }, { style: 'width:100%' })) : null,
           r ? field('Kto go używa', select([{ value: roleId(), label: `tylko moja rola (${wsShort(r)})` }, { value: '', label: 'wszystkie role' }], E.role || '', (v) => { E.role = v; }, { style: 'width:100%' })) : null,
+          E.sampleOf ? h('label', { class: 'check own-keep' }, h('input', { type: 'checkbox', checked: E.keepSample !== false, onchange: (e) => { E.keepSample = e.target.checked; } }), h('span', null, `Zachowaj wrzucony dokument jako poprzedni: ${E.sampleOf.name}`)) : null,
           h('div', { class: 'of-title' }, `Pola (${E.fields.length})`, h('span', { class: 'muted small' }, ` ${auto} ${plural(auto, 'wypełni się samo', 'wypełnią się same', 'wypełni się samo')}`)),
           h('div', { class: 'of-list' }, E.fields.length ? E.fields.map(fieldRow) : h('p', { class: 'muted small' }, 'Brak pól. Zaznacz w dokumencie tekst, który się zmienia.')))))));
 }
 
 const ownPayload = (E) => ({ token: E.token, fields: E.fields, tables: ownTables(E).filter((t) => t.repeat).map((t) => ({ t: t.t, field: t.repeat, header: 1 })), edits: Object.fromEntries(ownParas(E).filter((p) => p.removed || p.segs.some((s) => s.f || s.edited)).map((p) => [p.i, p.removed ? { removed: true } : { segs: p.segs.map((s) => (s.f ? { f: s.f, n: s.n } : { t: s.t, n: s.n })) }])) });
+
+// wartości z wrzuconego, wypełnionego dokumentu (pole → treść) – do zachowania jako poprzedni dokument tej osoby
+function ownSample(E) {
+  const V = {};
+  for (const p of ownParas(E)) for (const s of p.segs) { if (!s.f) continue; const f = ownField(E, s.f); if (!f || f.type === 'table') continue; if (f.type === 'check') { V[f.id] = { on: !!f.on }; continue; } const o = String(s.o || '').trim(); if (/^[.…_\s]*$/.test(o)) continue; const cur = V[f.id]; if (!cur) V[f.id] = { text: o }; else if (f.type === 'long' && !cur.text.split('\n').includes(o)) cur.text += '\n' + o; }
+  for (const t of ownTables(E)) if (t.repeat) V[t.repeat] = { rows: t.rows.slice(1).map((r) => r.map((c) => c.blocks.map((b) => b.text || '').join(' ').trim())) };
+  return V;
+}
+
+// Agent AI poprawia rozpoznanie pól: nazwy, źródła, wskazówki, przeoczone miejsca i błędy odczytu skanu.
+async function ownAgent(E, confirmed) {
+  const samples = ownSample(E);
+  const paras = ownParas(E).filter((p) => !p.removed && p.segs.length).map((p) => ({ i: p.i, segs: p.segs.map((s) => (s.f ? { f: s.f } : { t: s.t })) }));
+  const r = await agentRun('Agent AI czyta Twój dokument', 'Rozpoznaje pola i sprawdza, skąd brać dane. Dostaje tekst bez danych osobowych.', () => api.ownAgent({ token: E.token, name: E.name, paras, fields: E.fields.map((f) => ({ ...f, sample: (samples[f.id] || {}).text || '' })), confirmed: !!confirmed }));
+  if (!r || state.ownEdit !== E) return;
+  if (r.review) { ownReviewSheet(E, r.review); return; }
+  for (const x of r.fields) { const f = ownField(E, x.id); if (!f) continue; f.label = x.label; f.hint = x.hint; if (x.source && !f.source) f.source = x.source; if (!f.source) f.type = x.type; }
+  let added = 0;
+  const seg = (i, t) => { const p = ownParas(E).find((q) => q.i === i && !q.removed); const s = p && p.segs.find((q) => q.t != null && q.t.split(t).length === 2); return s ? { p, s } : null; };
+  for (const x of r.fixes) { const h = seg(x.i, x.from); if (h) { h.s.t = h.s.t.replace(x.from, () => x.to); h.s.edited = true; } }
+  for (const x of r.extra) { const h = seg(x.i, x.text); if (!h) continue; const a = h.s.t.indexOf(x.text); ownMakeField(E, h.p, h.s, a, a + x.text.length); const f = ownField(E, E.sel); Object.assign(f, { label: x.label, source: x.source, type: x.type }); added++; }
+  E.sel = null; keepScroll(render);
+  UI.toast(`Agent sprawdził ${r.fields.length} ${plural(r.fields.length, 'pole', 'pola', 'pól')}${added ? `, dodał ${added}` : ''}${r.fixes.length ? `, poprawił ${r.fixes.length} ${plural(r.fixes.length, 'błąd', 'błędy', 'błędów')} odczytu` : ''}. Obejrzyj wynik i zapisz.`, 'success', 5500);
+}
+function ownReviewSheet(E, text) {
+  const { h } = UI;
+  UI.sheet({ title: 'Sprawdź tekst przed wysłaniem do AI', wide: true, subtitle: 'Nie udało się ustalić, czyje dane są w dokumencie, więc mogło zostać w nim nazwisko. Ten tekst trafi do agenta:',
+    body: h('pre', { class: 'mono-sm own-review' }, text),
+    actions: [{ label: 'Zostań bez AI' }, { label: 'Nie ma tu danych osobowych – wyślij', kind: 'primary', onClick: () => { ownAgent(E, true); } }] });
+}
 
 // tabela o stałych wierszach ↔ tabela z dowolną liczbą wierszy
 function ownRepeat(E, b, on) {
@@ -222,25 +259,27 @@ function ownSection() {
     h('button', { class: 'btn danger', onclick: () => { closeTop(); UI.sheet({ title: 'Usunąć szablon?', body: h('p', null, `„${t.name}” zniknie z listy.${t.docs ? ' Dokumenty już z niego utworzone zostaną.' : ''}`), actions: [{ label: 'Anuluj' }, { label: 'Usuń', kind: 'danger', onClick: async () => { try { await api.ownRemove(t.id); await reloadData(); render(); } catch (e) { errToast(e); } } }] }); } }, iconEl('trash', 14), 'Usuń szablon')), actions: [{ label: 'Zamknij' }] });
   const closeTop = () => { const o = [...document.querySelectorAll('.sheet-overlay')].pop(); if (o) o.querySelector('.sheet-head .icon-btn').click(); };
   return h('section', { class: 'own-section' },
-    h('div', { class: 'own-head-row' }, h('h3', { class: 'group-title' }, 'Moje szablony'), h('div', { class: 'spacer' }), h('button', { class: 'btn primary', id: 'own-new', onclick: openOwnNew }, iconEl('plus', 14), 'Nowy szablon z dokumentu')),
+    h('div', { class: 'own-head-row' }, h('h3', { class: 'group-title' }, 'Moje szablony'), h('div', { class: 'spacer' }), h('button', { class: 'btn primary', id: 'own-new', onclick: () => openOwnNew() }, iconEl('plus', 14), 'Nowy szablon z dokumentu')),
     list.length ? h('div', { class: 'tpl-grid' }, list.map((t) => { const a = t.fields.filter((f) => f.source).length; return h('div', { class: 'tpl-card card own-card', 'data-own': t.id }, h('div', { class: 'tpl-ic', html: icon('scroll', 22) }), h('div', { class: 'tpl-txt' }, h('b', null, t.name), h('div', { class: 'muted small' }, `${t.fields.length} ${plural(t.fields.length, 'pole', 'pola', 'pól')}, ${a} ${plural(a, 'wypełnia się samo', 'wypełniają się same', 'wypełnia się samo')}`), h('div', { class: 'tpl-meta' }, h('span', { class: 'chip' }, t.scope === 'group' ? 'dla grupy' : 'dla uczestnika'), h('button', { class: 'btn plain sm', onclick: () => menu(t) }, 'Zmień…'))), h('button', { class: 'btn primary sm', onclick: () => ownDocSheet(t) }, iconEl('plus', 12), 'Utwórz')); }))
-      : h('button', { class: 'own-empty', onclick: openOwnNew }, h('span', { class: 'tpl-ic', html: icon('scan', 24) }), h('span', null, h('b', null, 'Masz swoje druki? Zrób z nich szablony.'), h('small', null, 'Wrzuć dotychczasowy dokument – plik Word, skan albo zdjęcie. Dane osoby zamienią się na pola, a układ zostanie.'))));
+      : h('button', { class: 'own-empty', onclick: () => openOwnNew() }, h('span', { class: 'tpl-ic', html: icon('scan', 24) }), h('span', null, h('b', null, 'Masz swoje druki? Zrób z nich szablony.'), h('small', null, 'Wrzuć dotychczasowy dokument – plik Word, skan albo zdjęcie. Dane osoby zamienią się na pola, a układ zostanie.'))));
 }
 
-const PERIODS = (date) => { const d = parseIso(date) || new Date(); const y = d.getFullYear(), m = d.getMonth(); const D = (...a) => isoDate(new Date(...a, 12)); return { month: [D(y, m, 1), D(y, m + 1, 0)], half: m < 6 ? [D(y, 0, 1), D(y, 5, 30)] : [D(y, 6, 1), D(y, 11, 31)], year: [D(y, 0, 1), D(y, 11, 31)] }; };
-function ownDocSheet(t) {
+const PERIODS = (date) => { const d = parseIso(date) || new Date(); const y = d.getFullYear(), m = d.getMonth(); const D = (...a) => isoDate(new Date(...a, 12)); return { week: [D(y, m, d.getDate() - ((d.getDay() + 6) % 7)), D(y, m, d.getDate() - ((d.getDay() + 6) % 7) + 4)], month: [D(y, m, 1), D(y, m + 1, 0)], half: m < 6 ? [D(y, 0, 1), D(y, 5, 30)] : [D(y, 6, 1), D(y, 11, 31)], year: [D(y, 0, 1), D(y, 11, 31)] }; };
+function ownDocSheet(t, opts = {}) {
   const { h, segmented } = UI; const role = roleWs(); const group = role ? groupOf(role.id) : []; const people = state.participants.filter((p) => p.active !== false);
   if (t.scope === 'participant' && !people.length) return UI.sheet({ title: 'Brak uczestników', body: h('p', null, 'Najpierw dodaj uczestników – najszybciej z ich dokumentów.'), actions: [{ label: 'OK' }] });
-  const v = { date: todayIso(), per: /miesi/i.test(t.name) ? 'month' : /p[óo]łrocz/i.test(t.name) ? 'half' : 'year', who: new Set() }; const list = [...group, ...people.filter((p) => !group.includes(p))];
+  const item = state.kit && state.kit.catalog.find((c) => c.own === t.id); // data jak w zestawie (plany miesięczne – miesiąc roboczy)
+  const v = { date: (item && item.date) || todayIso(), per: /tygodn/i.test(t.name) || t.replaces === 'plan-week' ? 'week' : /miesi/i.test(t.name) || ['plan-month', 'month', 'tpl:plan-pracowni'].includes(t.replaces) ? 'month' : /p[óo]łrocz/i.test(t.name) ? 'half' : 'year', who: new Set() }; const list = [...group, ...people.filter((p) => !group.includes(p))];
   const dates = h('div', { class: 'form-grid two' }); const rng = { from: '', to: '' };
   const setPer = () => { [rng.from, rng.to] = PERIODS(v.date)[v.per]; dates.replaceChildren(field('Okres od', h('input', { class: 'input full', type: 'date', value: rng.from, onchange: (e) => { rng.from = e.target.value; } })), field('Okres do', h('input', { class: 'input full', type: 'date', value: rng.to, onchange: (e) => { rng.to = e.target.value; } }))); }; setPer();
   return UI.sheet({ title: t.name, wide: true, subtitle: t.scope === 'group' ? 'Dokument dla grupy' : 'Zaznacz jedną osobę albo kilka – dla każdej powstanie osobny dokument.',
-    body: h('div', null, t.scope === 'group' ? null : field('Uczestnicy', h('div', { class: 'people-checks own-people' }, list.map((p) => h('label', { class: 'check' }, h('input', { type: 'checkbox', 'data-pid': p.id, onchange: (e) => { if (e.target.checked) v.who.add(p.id); else v.who.delete(p.id); } }), `${p.lastName} ${p.firstName}`)))),
-      h('div', { class: 'form-grid two' }, field('Data dokumentu', h('input', { class: 'input full', type: 'date', value: v.date, onchange: (e) => { v.date = e.target.value; setPer(); } })), field('Okres', segmented([{ value: 'month', label: 'miesiąc' }, { value: 'half', label: 'półrocze' }, { value: 'year', label: 'rok' }], v.per, (x) => { v.per = x; setPer(); }))), dates),
+    body: h('div', null, t.scope === 'group' ? null : field('Uczestnicy', h('div', null, h('div', { class: 'people-checks own-people' }, list.map((p) => h('label', { class: 'check' }, h('input', { type: 'checkbox', 'data-pid': p.id, onchange: (e) => { if (e.target.checked) v.who.add(p.id); else v.who.delete(p.id); } }), `${p.lastName} ${p.firstName}`))),
+        group.length > 1 ? h('button', { class: 'btn plain sm', type: 'button', onclick: (e) => { const box = e.currentTarget.parentElement; group.forEach((p) => { v.who.add(p.id); box.querySelector(`[data-pid="${CSS.escape(p.id)}"]`).checked = true; }); } }, `Zaznacz moją grupę (${group.length})`) : null)),
+      h('div', { class: 'form-grid two' }, field('Data dokumentu', h('input', { class: 'input full', type: 'date', value: v.date, onchange: (e) => { v.date = e.target.value; setPer(); } })), field('Okres', segmented([{ value: 'week', label: 'tydzień' }, { value: 'month', label: 'miesiąc' }, { value: 'half', label: 'półrocze' }, { value: 'year', label: 'rok' }], v.per, (x) => { v.per = x; setPer(); }))), dates),
     actions: [{ label: 'Anuluj' }, { label: 'Utwórz', kind: 'primary', onClick: async () => {
       const who = t.scope === 'group' ? [null] : [...v.who];
       if (!who.length) { UI.toast('Zaznacz uczestnika.', 'error'); return false; }
-      try { let last; for (const pid of who) last = await api.createAssessment({ type: 'own', templateId: t.id, participantId: pid, date: v.date, from: rng.from, to: rng.to, role: roleId() }); state.assessments = await api.listAssessments(); if (who.length === 1) showAssess(last); else { UI.toast(`Utworzono ${who.length} ${plural(who.length, 'dokument', 'dokumenty', 'dokumentów')}`, 'success', 4000); go('templates'); } } catch (e) { errToast(e); return false; }
+      try { let last; for (const pid of who) last = await api.createAssessment({ type: 'own', templateId: t.id, participantId: pid, date: v.date, from: rng.from, to: rng.to, role: roleId() }); state.assessments = await api.listAssessments(); if (who.length === 1) { await showAssess(last); if (opts.agent) agentStart(); } else { UI.toast(`Utworzono ${who.length} ${plural(who.length, 'dokument', 'dokumenty', 'dokumentów')}`, 'success', 4000); go('templates'); } } catch (e) { errToast(e); return false; }
     } }] });
 }
 
@@ -263,7 +302,7 @@ function viewOwnDoc() {
   const inflected = short.filter((f) => f.inflected && val(f).auto !== false).length;
   return h('div', null,
     h('div', { class: 'toolbar' }, h('button', { class: 'icon-btn', title: 'Wróć do wzorów', onclick: () => go('templates'), html: icon('chevronL', 18) }),
-      h('h1', null, person ? fullName(person) : `Grupa – ${wsShort(wsById(a.role)) || 'warsztat'}`), h('span', { class: 'chip gold' }, t.name), h('span', { class: 'save-state', id: 'save-state' }, 'Zapisano'), h('div', { class: 'spacer' }),
+      h('h1', null, person ? fullName(person) : `Grupa – ${wsShort(wsById(a.role)) || 'warsztat'}`), h('span', { class: 'chip gold' }, t.name), h('span', { class: 'save-state', id: 'save-state' }, 'Zapisano'), h('div', { class: 'spacer' }), agentBtn('assessments', a.id),
       h('button', { class: 'btn', title: 'Pobierz ponownie dane z karty uczestnika, ustawień i dziennika ocen (poprawione ręcznie zostają)', onclick: reload }, iconEl('refresh', 14), 'Odśwież'),
       h('button', { class: 'btn', onclick: previewAssess }, iconEl('eye', 14), 'Podgląd'), h('button', { class: 'btn', onclick: (e) => exportAssess(e.currentTarget, 'pdf') }, iconEl('arrowDown', 14), 'PDF'), h('button', { class: 'btn primary', onclick: (e) => exportAssess(e.currentTarget, 'docx') }, iconEl('doc', 14), 'Word')),
     h('div', { class: 'page editor' },
@@ -272,7 +311,7 @@ function viewOwnDoc() {
         h('div', { class: 'form-grid' }, field('Data dokumentu', h('input', { class: 'input full', type: 'date', value: a.date || '', onchange: (e) => { a.date = e.target.value; reload(); } })), field('Okres od', h('input', { class: 'input full', type: 'date', value: a.from || '', onchange: (e) => { a.from = e.target.value; reload(); } })), field('Okres do', h('input', { class: 'input full', type: 'date', value: a.to || '', onchange: (e) => { a.to = e.target.value; reload(); } }))),
         autoShort.length ? inputs(autoShort) : null),
       hand.length ? h('div', { class: 'card card-pad ed-card' }, h('div', { class: 'card-title' }, iconEl('pen', 16), 'Do wpisania'), inputs(hand)) : null,
-      t.fields.filter((f) => f.type === 'long').map((f) => { const o = val(f); return h('div', { class: 'card card-pad ed-card' }, h('div', { class: 'card-title' }, h('span', null, f.label), h('div', { class: 'spacer' }), carried(o), auto(f, o)), autoGrow(h('textarea', { class: 'input', rows: 3, 'data-in': f.id, value: o.text || '', placeholder: 'Każda linia będzie osobnym akapitem', oninput: set(o) }))); }),
+      t.fields.filter((f) => f.type === 'long').map((f) => { const o = val(f); return h('div', { class: 'card card-pad ed-card' }, h('div', { class: 'card-title' }, h('span', null, f.label), h('div', { class: 'spacer' }), carried(o), o.ai ? h('span', { class: 'chip purple' }, 'agent AI') : auto(f, o)), f.hint ? h('p', { class: 'muted small', style: { margin: '0 0 6px' } }, f.hint) : null, autoGrow(h('textarea', { class: 'input', rows: 3, 'data-in': f.id, value: o.text || '', placeholder: 'Każda linia będzie osobnym akapitem', oninput: set(o) }))); }),
       t.fields.filter((f) => f.type === 'table').map((f) => { const o = val(f); const cols = f.cols; return h('div', { class: 'card card-pad ed-card' }, h('div', { class: 'card-title' }, h('span', null, f.label), h('div', { class: 'spacer' }), h('button', { class: 'btn plain sm', onclick: () => { o.rows.push(cols.map(() => '')); touchAssess(); rerenderKeep(); } }, iconEl('plus', 12), 'Dodaj wiersz')),
         h('table', { class: 'tbl edit-tbl' }, h('thead', null, h('tr', null, cols.map((c) => h('th', null, c.label)), h('th', null, ''))), h('tbody', null, o.rows.map((r, ri) => h('tr', null, cols.map((c, ci) => h('td', null, c.auto ? `${ri + 1}.` : autoGrow(h('textarea', { class: 'input', rows: 1, value: r[ci] || '', oninput: (e) => { r[ci] = e.target.value; touchAssess(); } })))), h('td', null, h('button', { class: 'icon-btn', title: 'Usuń wiersz', onclick: () => { o.rows.splice(ri, 1); touchAssess(); rerenderKeep(); }, html: icon('x', 13) }))))))); }),
       checks.length ? h('div', { class: 'card card-pad ed-card' }, h('div', { class: 'card-title' }, iconEl('check', 16), 'Kratki do zaznaczenia'), h('div', { class: 'checks' }, checks.map((f) => { const o = val(f); return h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!o.on, onchange: (e) => { o.on = e.target.checked; touchAssess(); } }), f.label); }))) : null,

@@ -13,6 +13,7 @@ const state = {
   settingsTab: 'general',
   accounts: {}, acc: {}, local: { status: null, pulling: null, installing: false, log: '' }, aiView: null, aiAdvanced: false,
   deadlines: null, openMonths: {},
+  groups: {}, cleanup: null,
   intake: null, own: [], ownNew: null, ownEdit: null, ownTpl: null
 };
 
@@ -84,12 +85,9 @@ const realWorkshops = () => state.workshops.filter((w) => !w.general && w.kind !
 const isSpec = (w) => !!(w && w.kind === 'specialist');
 const generalWs = () => state.workshops.find((w) => w.general) || null;
 const skillsOf = (w) => (w ? w.areas.flatMap((a) => a.skills) : []);
-// grupa profilu: uczestnicy pracowni; u psychologa i logopedy – osoby objęte ich wsparciem (albo wszyscy aktywni)
-function groupOf(wid) {
-  const active = state.participants.filter((p) => p.active !== false);
-  if (isSpec(wsById(wid))) { const marked = active.filter((p) => (p.support || []).includes(wid)); return marked.length ? marked : active; }
-  return active.filter((p) => p.workshopId === wid);
-}
+// grupa profilu: osoby wybrane w pracowni na miesiące from–to (bez okresu – na miesiąc roboczy);
+// u psychologa i logopedy – osoby objęte ich wsparciem (albo wszyscy aktywni). Liczy to groups.js, tak samo jak proces główny.
+function groupOf(wid, from, to) { const a = from || workMonth(); return Groups.resolve(state.groups, state.participants, wsById(wid), a, to || a).list; }
 const roleId = () => (state.settings && state.settings.role) || '';
 const roleDef = () => (state.info.roles || []).find((r) => r.id === roleId()) || null;
 const roleWs = () => wsById(roleId());
@@ -116,9 +114,12 @@ function applyTheme() {
 // Po wybraniu roli listy pokazują tylko dokumenty tej roli (proces główny filtruje plany i oceny);
 // tu – profile, wzory i wybór pracowni. Widok kierownika (Ustawienia) pokazuje wszystko.
 const allDocs = () => !roleId() || !!(state.settings.shell && state.settings.shell.allDocs);
-const ROLE_IDS = () => (state.info.roles || []).map((r) => r.id);
 const myWorkshops = () => (allDocs() || !roleWs() ? workWorkshops() : [roleWs()]);
-const myProfiles = () => (allDocs() ? state.workshops : state.workshops.filter((w) => w.id === roleId() || w.general || !ROLE_IDS().includes(w.id)));
+const myProfiles = () => (allDocs() ? state.workshops : state.workshops.filter((w) => w.id === roleId() || w.general));
+// pracownia, do której trafiają nowi uczestnicy terapeuty (psycholog i logopeda – bez przypisania)
+const myWsId = () => (realWorkshops().some((w) => w.id === roleId()) ? roleId() : '');
+// pracownie do wyboru w karcie uczestnika: terapeuta widzi tylko swoją (i tę, która już jest wpisana)
+const cardWorkshops = (cur) => (allDocs() || isSpec(roleWs()) ? realWorkshops() : realWorkshops().filter((w) => w.id === roleId() || w.id === cur));
 
 // ───────────────────────── start ─────────────────────────
 async function init() {
@@ -141,7 +142,7 @@ async function init() {
 }
 
 async function reloadData() {
-  [state.workshops, state.participants, state.plans, state.assessments, state.own, state.kit] = await Promise.all([api.getWorkshops(), api.listParticipants(), api.listPlans(), api.listAssessments(), api.ownList(), api.kit.get()]);
+  [state.workshops, state.participants, state.plans, state.assessments, state.own, state.kit, state.groups] = await Promise.all([api.getWorkshops(), api.listParticipants(), api.listPlans(), api.listAssessments(), api.ownList(), api.kit.get(), api.getGroups()]);
 }
 
 async function loadSettings() {
@@ -157,7 +158,8 @@ async function flushAll() { await savePlanSoon.flush(); await saveAssessSoon.flu
 
 async function go(view) {
   await flushAll();
-  if (['plans', 'assessments', 'participants', 'marks', 'deadlines', 'templates', 'intake', 'kit', 'prepare'].includes(view)) await reloadData();
+  Bulk.clear(); state.cleanup = null; // zaznaczenie nie przechodzi między ekranami
+  if (['month', 'cleanup', 'plans', 'assessments', 'participants', 'marks', 'deadlines', 'templates', 'intake', 'kit', 'prepare'].includes(view)) await reloadData();
   state.view = view;
   render();
   document.getElementById('content').scrollTop = 0;
@@ -179,9 +181,11 @@ function renderSidebar() {
   ];
   const data = [
     ['participants', 'people', 'Uczestnicy', state.participants.length || null],
+    ...(hasMonthGroups() ? [['month', 'calendar', 'Grupa miesiąca', groupInfo().list.length || null]] : []),
     ['intake', 'upload', 'Dodaj z dokumentów'],
     ['docs', 'scan', 'Dokumenty i skany'],
-    ['workshops', 'home', 'Profile i zajęcia', myProfiles().filter((w) => !w.general).length || null]
+    ['workshops', 'home', 'Profile i zajęcia', allDocs() ? myProfiles().filter((w) => !w.general).length || null : null],
+    ['cleanup', 'trash', 'Usuwanie danych']
   ];
   const ai = state.settings.ai;
   const ok = aiReady();
@@ -197,7 +201,7 @@ function renderSidebar() {
   const nav = ([v, ic, label, badge]) => h('div', { class: 'nav-item' + (active(v) ? ' active' : ''), onclick: () => go(v) }, h('span', { html: icon(ic, 17) }), label, badge ? h('span', { class: 'nav-count' + (v === 'deadlines' ? ' alert' : '') }, badge) : null);
   const r = roleDef();
   sb.replaceChildren(
-    h('div', { class: 'brand', title: 'Zmień rolę', onclick: () => Shell.pickRole() },
+    h('div', { class: 'brand' },
       h('div', { class: 'brand-logo', style: r ? { background: r.color } : null, html: icon(r ? r.icon : 'sparkles', 20) }),
       h('div', null, h('div', { class: 'brand-name' }, r ? r.label : 'Wybierz rolę'), h('div', { class: 'brand-sub' }, r ? (r.kind === 'specialist' ? 'specjalista' : 'terapeuta zajęciowy') : 'psycholog, logopeda, pracownia'))),
     h('div', { class: 'nav-section' }, 'Zestaw'), ...simple.map(nav),
@@ -215,10 +219,10 @@ function renderSidebar() {
 function render() {
   renderSidebar();
   const c = document.getElementById('content');
-  const views = { plans: viewPlans, plan: viewPlan, marks: viewMarks, assessments: viewAssessments, assess: viewAssess, iprmod: viewIprMod, tpl: viewTemplate, templates: viewTemplates, deadlines: viewDeadlines, ai: viewAiCenter, participants: viewParticipants, workshops: viewWorkshops, settings: viewSettings, docs: viewDocs, intake: viewIntake, ownNew: viewOwnNew, ownEdit: viewOwnEdit, ownDoc: viewOwnDoc, kit: viewKit, prepare: viewPrepare };
+  const views = { plans: viewPlans, plan: viewPlan, marks: viewMarks, assessments: viewAssessments, assess: viewAssess, iprmod: viewIprMod, tpl: viewTemplate, templates: viewTemplates, deadlines: viewDeadlines, ai: viewAiCenter, participants: viewParticipants, workshops: viewWorkshops, settings: viewSettings, docs: viewDocs, intake: viewIntake, ownNew: viewOwnNew, ownEdit: viewOwnEdit, ownDoc: viewOwnDoc, kit: viewKit, prepare: viewPrepare, month: viewMonth, cleanup: viewCleanup };
   const el = views[state.view]();
   el.classList.add('fade-in');
-  const pb = prepBar(); if (pb) el.prepend(pb);
+  const pb = prepBar() || (window.Shell && Shell.setupBar()); if (pb) el.prepend(pb);
   c.replaceChildren(el);
   const title = VIEW_TITLES[state.view] || '';
   document.title = title + ' — Sheherezada';
@@ -229,8 +233,8 @@ function overdueCount() {
   const mine = roleId() ? new Set(groupOf(roleId()).map((p) => p.id)) : null;
   return (state.deadlines || []).filter((r) => (!mine || mine.has(r.participantId)) && r.items.some((x) => x.status === 'overdue')).length;
 }
-const VIEW_GROUP = { kit: 'Zestaw', prepare: 'Zestaw', intake: 'Dane', ownNew: 'Wzory warsztatu', ownEdit: 'Wzory warsztatu', ownDoc: 'Wzory warsztatu', plans: 'Plany pracy', plan: 'Plany pracy', assessments: 'Oceny i IPR', assess: 'Oceny i IPR', iprmod: 'Oceny i IPR', deadlines: 'Oceny i IPR', templates: 'Wzory warsztatu', tpl: 'Wzory warsztatu', marks: 'Dane', participants: 'Dane', docs: 'Dane', workshops: 'Dane', ai: 'Aplikacja', settings: 'Aplikacja' };
-const VIEW_TITLES = { kit: 'Moje dokumenty', prepare: 'Przygotuj komplet', intake: 'Dodaj z dokumentów', ownNew: 'Nowy szablon', ownEdit: 'Szablon', ownDoc: 'Dokument z szablonu', templates: 'Biblioteka wzorów', tpl: 'Wzór dokumentu', plans: 'Plany pracy', plan: 'Plan pracy', marks: 'Dziennik ocen', assessments: 'Oceny i IPR', assess: 'Ocena', iprmod: 'Modyfikacja IPR', deadlines: 'Terminy ocen', ai: 'Centrum AI', participants: 'Uczestnicy', workshops: 'Profile i zajęcia', settings: 'Ustawienia', docs: 'Dokumenty i skany' };
+const VIEW_GROUP = { month: 'Dane', cleanup: 'Dane', kit: 'Zestaw', prepare: 'Zestaw', intake: 'Dane', ownNew: 'Wzory warsztatu', ownEdit: 'Wzory warsztatu', ownDoc: 'Wzory warsztatu', plans: 'Plany pracy', plan: 'Plany pracy', assessments: 'Oceny i IPR', assess: 'Oceny i IPR', iprmod: 'Oceny i IPR', deadlines: 'Oceny i IPR', templates: 'Wzory warsztatu', tpl: 'Wzory warsztatu', marks: 'Dane', participants: 'Dane', docs: 'Dane', workshops: 'Dane', ai: 'Aplikacja', settings: 'Aplikacja' };
+const VIEW_TITLES = { month: 'Grupa miesiąca', cleanup: 'Usuwanie danych', kit: 'Moje dokumenty', prepare: 'Przygotuj komplet', intake: 'Dodaj z dokumentów', ownNew: 'Nowy szablon', ownEdit: 'Szablon', ownDoc: 'Dokument z szablonu', templates: 'Biblioteka wzorów', tpl: 'Wzór dokumentu', plans: 'Plany pracy', plan: 'Plan pracy', marks: 'Dziennik ocen', assessments: 'Oceny i IPR', assess: 'Ocena', iprmod: 'Modyfikacja IPR', deadlines: 'Terminy ocen', ai: 'Centrum AI', participants: 'Uczestnicy', workshops: 'Profile i zajęcia', settings: 'Ustawienia', docs: 'Dokumenty i skany' };
 
 function needAi() {
   if (aiReady()) return true;
@@ -271,13 +275,15 @@ const planPeriod = (p) => (p.type === 'day' ? dayLabel(p.from) : p.type === 'mon
 function viewPlans() {
   const ws = myWorkshops();
   const rows = state.plans.filter((p) => !state.planFilter || p.workshopId === state.planFilter).sort((a, b) => b.from.localeCompare(a.from) || a.workshop.localeCompare(b.workshop, 'pl'));
+  const ids = rows.map((p) => p.id);
   let body;
   if (!state.plans.length) body = emptyState('calendar', 'Utwórz pierwszy plan pracy', 'Wybierz profil (pracownię, psychologa lub logopedę) i okres – Sheherezada ułoży plan miesięczny szczegółowy albo roczny ogólny wyłącznie z zajęć zapisanych w profilu, z uwzględnieniem potrzeb grupy (na podstawie ocen).',
     h('div', { style: { display: 'flex', gap: '8px', justifyContent: 'center' } }, h('button', { class: 'btn primary lg', onclick: () => newPlanSheet({ type: 'month' }) }, iconEl('plus', 15), 'Plan miesięczny'), h('button', { class: 'btn lg', onclick: () => newPlanSheet({ type: 'year' }) }, iconEl('plus', 15), 'Plan roczny')));
   else if (!rows.length) body = h('div', { class: 'card card-pad' }, h('div', { class: 'empty' }, 'Brak planów dla wybranego profilu.'));
   else body = h('div', { class: 'card', style: { overflow: 'hidden' } }, h('table', { class: 'tbl list' },
-    h('thead', null, h('tr', null, h('th', null, 'Plan'), h('th', null, 'Profil'), h('th', null, 'Okres'), h('th', null, 'Temat przewodni'), h('th', null, 'Zmieniono'), h('th', null, ''))),
+    h('thead', null, h('tr', null, Bulk.th('plans', ids), h('th', null, 'Plan'), h('th', null, 'Profil'), h('th', null, 'Okres'), h('th', null, 'Temat przewodni'), h('th', null, 'Zmieniono'), h('th', null, ''))),
     h('tbody', null, rows.map((p) => h('tr', { class: 'clickable', onclick: () => openPlan(p.id) },
+      Bulk.td('plans', p.id, ids, `${PLAN_KIND[p.type]} – ${planPeriod(p)}`),
       h('td', null, h('span', { class: 'chip ' + PLAN_CHIP[p.type] }, PLAN_KIND[p.type])),
       h('td', null, h('b', null, p.workshop)),
       h('td', null, planPeriod(p)),
@@ -291,31 +297,35 @@ function viewPlans() {
       state.plans.length && ws.length > 1 ? select([{ value: '', label: 'Wszystkie profile' }, ...ws.map((w) => ({ value: w.id, label: w.name }))], state.planFilter, (v) => { state.planFilter = v; render(); }) : null,
       h('button', { class: 'btn', onclick: () => newPlanSheet({ type: 'year' }) }, iconEl('plus', 14), 'Plan roczny'),
       h('button', { class: 'btn primary', onclick: () => newPlanSheet({ type: 'month' }) }, iconEl('plus', 14), 'Plan miesięczny')),
-    h('div', { class: 'page' }, body));
+    h('div', { class: 'page' }, body, Bulk.bar('plans', ids, (x) => removeData({ plans: x }))));
 }
 
-// Domyślna data planu: miesięczny – bieżący miesiąc (po 20. dniu następny), roczny – od stycznia (od października: przyszły rok).
+// Domyślna data planu: miesięczny – miesiąc roboczy (po 20. dniu następny), roczny – od stycznia (od października: przyszły rok).
 function defaultPlanDate(type) {
   const d = new Date();
   if (type === 'year') return isoDate(new Date(d.getMonth() >= 9 ? d.getFullYear() + 1 : d.getFullYear(), 0, 1));
-  if (type === 'month') return d.getDate() > 20 ? isoDate(new Date(d.getFullYear(), d.getMonth() + 1, 1)) : todayIso();
-  return todayIso();
+  if (type === 'month') return workDate();
+  // tydzień i dzień: dziś, chyba że miesiąc roboczy ustawiono ręcznie
+  return state.settings.shell.month && state.settings.shell.month === workMonth() ? workDate() : todayIso();
 }
 
 function newPlanSheet(opts = {}) {
-  const mine = kitOwnFor('plan-' + (opts.type || 'month')); if (mine && !opts.builtin) return ownDocSheet(mine);
+  const mine = kitOwnFor('plan-' + (opts.type || 'month')); if (mine && !opts.builtin) return ownDocSheet(mine, opts);
   const ws = myWorkshops();
   if (!ws.length) return sheet({ title: 'Brak profili', body: h('p', null, 'Najpierw dodaj profil (zakładka Profile i zajęcia).'), actions: [{ label: 'OK' }] });
   const start = [opts.workshopId, roleId(), state.planFilter].find((id) => id && ws.some((w) => w.id === id)) || ws[0].id;
-  const d = { type: opts.type || 'month', workshopId: start, date: defaultPlanDate(opts.type || 'month'), dateTouched: false, theme: '', people: new Set(groupOf(start).map((p) => p.id)) };
+  const d = { type: opts.type || 'month', workshopId: start, date: defaultPlanDate(opts.type || 'month'), dateTouched: false, theme: '', people: new Set() };
+  // grupa na okres planu: roczny obejmuje wszystkie wybrane miesiące; zmiana daty wczytuje grupę tego miesiąca
+  const groupNow = () => { const from = d.date.slice(0, 7); d.people = new Set(groupOf(d.workshopId, from, d.type === 'year' ? Groups.shift(from, 11) : from).map((p) => p.id)); };
+  groupNow();
   const info = h('div', { class: 'note-box' });
-  const dateInput = h('input', { class: 'input full', type: 'date', value: d.date, onchange: (e) => { d.date = e.target.value; d.dateTouched = true; } });
+  const dateInput = h('input', { class: 'input full', type: 'date', value: d.date, onchange: (e) => { if (!e.target.value) { e.target.value = d.date; return; } d.date = e.target.value; d.dateTouched = true; groupNow(); drawPeople(); drawInfo(); } });
   const dateLabel = h('label', null);
   const themeField = field('Temat przewodni (opcjonalnie – puste = tematy z kalendarza)', h('input', { class: 'input full', placeholder: 'np. Andrzejki', oninput: (e) => { d.theme = e.target.value; } }));
   const peopleBox = h('div', { class: 'checks people-checks' });
   const drawPeople = () => {
     const act = state.participants.filter((p) => p.active !== false);
-    peopleBox.replaceChildren(...(act.length ? act.map((p) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: d.people.has(p.id), onchange: (e) => { if (e.target.checked) d.people.add(p.id); else d.people.delete(p.id); drawInfo(); } }), shortName(p), wsById(p.workshopId) && !isSpec(wsById(d.workshopId)) && p.workshopId !== d.workshopId ? h('span', { class: 'muted small' }, ' · ' + wsShort(wsById(p.workshopId))) : null))
+    peopleBox.replaceChildren(...(act.length ? act.map((p) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: d.people.has(p.id), onchange: (e) => { if (e.target.checked) d.people.add(p.id); else d.people.delete(p.id); drawInfo(); } }), shortName(p), allDocs() && wsById(p.workshopId) && !isSpec(wsById(d.workshopId)) && p.workshopId !== d.workshopId ? h('span', { class: 'muted small' }, ' · ' + wsShort(wsById(p.workshopId))) : null))
       : [h('span', { class: 'muted small' }, 'Brak uczestników – plan powstanie bez indywidualizacji. Dodasz ich w zakładce Uczestnicy.')]));
   };
   const drawInfo = () => {
@@ -336,15 +346,15 @@ function newPlanSheet(opts = {}) {
     subtitle: 'Plan składa się wyłącznie z zajęć zapisanych w profilu. Weekendy i dni ustawowo wolne są pomijane.',
     wide: true,
     body: h('div', null,
-      field('Rodzaj planu', segmented([{ value: 'month', label: 'Miesięczny szczegółowy' }, { value: 'year', label: 'Roczny ogólny' }, { value: 'week', label: 'Tygodniowy' }, { value: 'day', label: 'Dzienny' }], d.type, (v) => { d.type = v; if (!d.dateTouched) { d.date = defaultPlanDate(v); dateInput.value = d.date; } drawInfo(); })),
+      field('Rodzaj planu', segmented([{ value: 'month', label: 'Miesięczny szczegółowy' }, { value: 'year', label: 'Roczny ogólny' }, { value: 'week', label: 'Tygodniowy' }, { value: 'day', label: 'Dzienny' }], d.type, (v) => { d.type = v; if (!d.dateTouched) { d.date = defaultPlanDate(v); dateInput.value = d.date; } groupNow(); drawPeople(); drawInfo(); })),
       h('div', { class: 'form-grid two' },
-        field('Profil (pracownia albo specjalista)', select(ws.map((w) => ({ value: w.id, label: w.name })), d.workshopId, (v) => { d.workshopId = v; d.people = new Set(groupOf(v).map((p) => p.id)); drawPeople(); drawInfo(); }, { style: 'width:100%' })),
+        ws.length > 1 ? field('Profil (pracownia albo specjalista)', select(ws.map((w) => ({ value: w.id, label: w.name })), d.workshopId, (v) => { d.workshopId = v; groupNow(); drawPeople(); drawInfo(); }, { style: 'width:100%' })) : null,
         h('div', { class: 'field' }, dateLabel, dateInput)),
       themeField,
       field('Grupa uczestników', peopleBox),
       info),
     actions: [{ label: 'Anuluj' }, { label: 'Utwórz plan', kind: 'primary', onClick: async () => {
-      try { const plan = await api.createPlan({ type: d.type, workshopId: d.workshopId, date: d.date, theme: d.theme.trim() || null, participantIds: [...d.people] }); state.plans = await api.listPlans(); showPlan(plan); } catch (e) { errToast(e); return false; }
+      try { const plan = await api.createPlan({ type: d.type, workshopId: d.workshopId, date: d.date, theme: d.theme.trim() || null, participantIds: [...d.people] }); state.plans = await api.listPlans(); await showPlan(plan); if (opts.agent) agentStart(); } catch (e) { errToast(e); return false; }
     } }]
   });
 }
@@ -382,7 +392,7 @@ function viewPlan() {
       h('input', { class: 'input full', value: wk.theme || '', oninput: (e) => { wk.theme = e.target.value; touchPlan(); } }))))) : null,
     field({ day: 'Cele dnia', week: 'Cele tygodnia', month: 'Cele miesiąca' }[plan.type] + ' (każdy w osobnej linii)', T('goals', 2)),
     field('Uwagi (trafiają na koniec dokumentu)', T('notes', 1, 'np. wyjście do sklepu w środę, zajęcia z udziałem rodziców…')),
-    h('div', { class: 'people-line' }, h('span', { class: 'muted small' }, people.length ? 'Uczestnicy: ' : 'Plan bez wybranych uczestników.'), people.map((p) => h('span', { class: 'chip person', title: describeDis(p.disability) || 'brak danych z orzeczenia' }, shortName(p), p.disability && p.disability.codes && p.disability.codes.length ? ` · ${p.disability.codes.join(', ')}` : ''))),
+    h('div', { class: 'people-line' }, h('span', { class: 'muted small' }, people.length ? 'Uczestnicy: ' : 'Plan bez wybranych uczestników.'), people.map((p) => h('span', { class: 'chip person', title: describeDis(p.disability) || 'brak danych z orzeczenia' }, shortName(p), p.disability && p.disability.codes && p.disability.codes.length ? ` · ${p.disability.codes.join(', ')}` : '')), planGroupBtn(plan)),
     people.some((p) => (p.adaptations || []).length || (p.disability && (p.disability.degree || (p.disability.codes || []).length))) ? h('div', { class: 'muted small', style: { marginTop: '6px' } }, iconEl('info', 12), ' Dostosowania do rodzaju i stopnia niepełnosprawności uczestników trafią do dokumentu planu (tabela) i do zapytania „Dobierz z AI”. Uzupełnisz je w karcie uczestnika lub z dokumentów.') : null);
 
   const ok = !state.planProblems.length;
@@ -403,6 +413,14 @@ function viewPlan() {
     h('button', { class: 'btn', onclick: (e) => exportPlan(e.currentTarget, 'docx') }, iconEl('doc', 14), 'DOCX'),
     h('button', { class: 'btn primary', onclick: (e) => exportPlan(e.currentTarget, 'pdf') }, iconEl('arrowDown', 14), 'PDF'));
   return h('div', null, ins, h('div', { class: 'page editor' }, info, banner, days));
+}
+
+// Grupa miesiąca zmieniona po utworzeniu planu: jednym kliknięciem zastępuje uczestników i odświeża pracę indywidualną.
+function planGroupBtn(plan) {
+  const G = Groups.resolve(state.groups, state.participants, wsById(plan.workshopId), plan.from, plan.to); if (G.source !== 'chosen') return null;
+  const ids = G.list.map((p) => p.id); const have = plan.participantIds.filter((id) => state.participants.some((p) => p.id === id && p.active !== false));
+  if (ids.length === have.length && ids.every((id) => have.includes(id))) return null;
+  return h('button', { class: 'btn sm', id: 'plan-group', title: 'Grupa wybrana na ten miesiąc jest inna niż w planie', onclick: async () => { try { await savePlanSoon.flush(); plan.participantIds = ids; state.plan = await api.savePlan(plan, true); rerenderKeep(); toast('Plan ma teraz grupę tego miesiąca', 'success', 2200); } catch (e) { errToast(e); } } }, iconEl('refresh', 12), 'Wczytaj grupę miesiąca');
 }
 
 // ───────────────────────── PLAN ROCZNY (edytor) ─────────────────────────
@@ -454,6 +472,7 @@ function viewPlanYear() {
     h('button', { class: 'icon-btn', title: 'Wróć do listy planów', onclick: () => go('plans'), html: icon('chevronL', 18) }),
     h('h1', null, w ? w.name : 'Plan'), h('span', { class: 'chip orange' }, 'Roczny'),
     h('span', { class: 'save-state', id: 'save-state' }, 'Zapisano'), h('div', { class: 'spacer' }),
+    agentBtn('plans', plan.id),
     h('button', { class: 'btn', onclick: () => { const all = plan.months.every((m) => state.openMonths[m.month]); plan.months.forEach((m) => { state.openMonths[m.month] = !all; }); rerenderKeep(); } }, iconEl('list', 14), 'Rozwiń / zwiń'),
     h('button', { class: 'btn', title: 'Ułóż cały rok od nowa (uwagi zostają)', onclick: (e) => regenerate(e.currentTarget) }, iconEl('refresh', 14), 'Ułóż ponownie'),
     h('button', { class: 'btn', onclick: () => previewPlan() }, iconEl('eye', 14), 'Podgląd'),
@@ -535,7 +554,9 @@ async function aiPlan(btn) {
   await busy(btn, async () => {
     try {
       await savePlanSoon.flush();
-      const r = await api.aiPlan(plan.id);
+      const ask = () => api.aiPlan(plan.id); // po utworzeniu z kafelka (bez przycisku) – okno „agent pracuje”
+      const r = btn.isConnected ? await ask() : await agentRun('Agent AI układa plan', 'Dobiera zajęcia do tematu i potrzeb grupy, wyłącznie z banku zajęć. Nie dostaje danych osobowych.', ask);
+      if (!r || state.plan !== plan) return;
       const w = wsById(plan.workshopId), g = generalWs();
       const all = new Map([...w.activities, ...(g ? g.activities : [])].map((a) => [a.id, a]));
       const changes = [];
@@ -578,10 +599,10 @@ function viewMarks() {
   if (!M.workshopId || !ws.some((w) => w.id === M.workshopId)) M.workshopId = roleId() || (ws[0] || {}).id || null;
   const w = wsById(M.workshopId);
   const g = isSpec(w) ? null : generalWs();
-  const people = groupOf(M.workshopId);
+  const people = groupOf(M.workshopId, M.date);
   const body = h('div', null, h('div', { class: 'card card-pad' }, h('div', { class: 'empty' }, spinner(16), ' Wczytuję…')));
   const tb = h('div', { class: 'toolbar' }, h('h1', null, 'Dziennik ocen'), h('span', { class: 'save-state', id: 'save-state' }, ''), h('div', { class: 'spacer' }),
-    select(ws.map((x) => ({ value: x.id, label: x.name })), M.workshopId || '', (v) => { M.workshopId = v; render(); }),
+    ws.length > 1 ? select(ws.map((x) => ({ value: x.id, label: x.name })), M.workshopId || '', (v) => { M.workshopId = v; render(); }) : null,
     h('input', { class: 'input', type: 'date', value: M.date, onchange: (e) => { M.date = e.target.value || todayIso(); render(); } }),
     segmented([{ value: 'plan', label: 'Zajęcia z planu' }, { value: 'all', label: 'Wszystkie umiejętności' }], M.mode, (v) => { M.mode = v; render(); }));
   const view = h('div', null, tb, h('div', { class: 'page' },
@@ -589,7 +610,7 @@ function viewMarks() {
       state.settings.scale.map((s) => `${s.value} – ${s.label.toLowerCase()}`).join(' · '), '. Kliknij pole i wybierz poziom; zmiany zapisują się same. Z ocen cząstkowych powstają oceny półroczne, roczne, kompleksowe i propozycje modyfikacji IPR.')),
     body));
   if (!w) { body.replaceChildren(emptyState('home', 'Brak profilu', 'Dodaj profil w zakładce Profile i zajęcia.')); return view; }
-  if (!people.length) { body.replaceChildren(emptyState('people', 'Brak uczestników w tej grupie', 'Przypisz uczestników do pracowni (albo zaznacz wsparcie psychologa lub logopedy) w karcie uczestnika, a tu wystawisz im oceny.', h('button', { class: 'btn primary', onclick: () => go('participants') }, 'Przejdź do uczestników'))); return view; }
+  if (!people.length) { body.replaceChildren(emptyState('people', 'Brak uczestników w tej grupie', isSpec(w) ? 'Dodaj uczestników, a tu wystawisz im oceny.' : 'Zaznacz, kto ma u Ciebie zajęcia w tym miesiącu, a tu wystawisz tym osobom oceny.', isSpec(w) ? h('button', { class: 'btn primary', onclick: () => go('participants') }, 'Przejdź do uczestników') : h('button', { class: 'btn primary', onclick: async () => { await setWorkMonth(M.date.slice(0, 7)); go('month'); } }, 'Wybierz grupę miesiąca'))); return view; }
 
   (async () => {
     try {
@@ -642,12 +663,14 @@ const assessWho = (a) => (a.type === 'tpl' || a.type === 'own' ? wsShort(wsById(
 
 function viewAssessments() {
   const rows = state.assessments.filter((a) => state.assessFilter === 'all' || a.type === state.assessFilter || (state.assessFilter === 'tpl' && a.type === 'own')).sort((a, b) => String(b.date || b.to).localeCompare(String(a.date || a.to)) || a.name.localeCompare(b.name, 'pl'));
+  const ids = rows.map((a) => a.id);
   let body;
   if (!state.assessments.length) body = emptyState('doc', 'Przygotuj pierwszą ocenę', 'Ocena półroczna, roczna i kompleksowa powstaje z ocen z dziennika: Sheherezada liczy stopień opanowania umiejętności, porównuje go z poprzednim okresem i składa opis według wzorów ze Standardów funkcjonowania WTZ. Modyfikacja IPR proponuje decyzje o celach i nowe cele.', h('button', { class: 'btn primary lg', onclick: () => newAssessSheet() }, iconEl('plus', 15), 'Nowa ocena'));
   else if (!rows.length) body = h('div', { class: 'card card-pad' }, h('div', { class: 'empty' }, 'Brak dokumentów tego rodzaju.'));
   else body = h('div', { class: 'card', style: { overflow: 'hidden' } }, h('table', { class: 'tbl list' },
-    h('thead', null, h('tr', null, h('th', null, 'Uczestnik'), h('th', null, 'Dokument'), h('th', null, 'Autor / część'), h('th', null, 'Okres'), h('th', null, 'Data'), h('th', null, ''))),
+    h('thead', null, h('tr', null, Bulk.th('assess', ids), h('th', null, 'Uczestnik'), h('th', null, 'Dokument'), h('th', null, 'Autor / część'), h('th', null, 'Okres'), h('th', null, 'Data'), h('th', null, ''))),
     h('tbody', null, rows.map((a) => h('tr', { class: 'clickable', onclick: () => openAssess(a.id) },
+      Bulk.td('assess', a.id, ids, `${assessKind(a)} – ${a.name}`),
       h('td', null, h('div', { class: 'who' }, h('span', { class: 'avatar' }, (a.name || '?').charAt(0)), h('b', null, a.name))),
       h('td', null, h('span', { class: 'chip ' + KIND_CHIP[a.type] }, assessKind(a))),
       h('td', { class: 'muted' }, assessWho(a)),
@@ -658,7 +681,7 @@ function viewAssessments() {
     h('div', { class: 'toolbar' }, h('h1', null, 'Oceny i IPR'), h('div', { class: 'spacer' }),
       segmented([{ value: 'all', label: 'Wszystkie' }, { value: 'half', label: 'Półroczne' }, { value: 'year', label: 'Roczne' }, { value: 'iprmod', label: 'Modyfikacje IPR' }, { value: 'complex', label: 'Kompleksowe' }, { value: 'tpl', label: 'Wzory' }, { value: 'month', label: 'Miesięczne' }], state.assessFilter, (v) => { state.assessFilter = v; render(); }),
       h('button', { class: 'btn primary', onclick: () => newAssessSheet() }, iconEl('plus', 14), 'Nowa ocena')),
-    h('div', { class: 'page' }, body));
+    h('div', { class: 'page' }, body, Bulk.bar('assess', ids, (x) => removeData({ assessments: x }, { note: 'Oceny w dzienniku i karty uczestników zostają bez zmian.' }))));
 }
 
 function periodPreview(type, date) {
@@ -671,6 +694,8 @@ function periodPreview(type, date) {
   return `${fmtDate(isoDate(new Date(y - 3, m + 1, 1)))} – ${fmtDate(isoDate(new Date(y, m + 1, 0)))} (3 lata)`;
 }
 
+const periodEnd = (m) => isoDate(new Date(+m.slice(0, 4), +m.slice(5, 7), 0));
+
 const ASSESS_HELP = {
   half: 'Ocena indywidualnych efektów rehabilitacji – nie rzadziej niż raz na pół roku, przy udziale uczestnika. Układ według wzoru ze Standardów funkcjonowania WTZ: efekty celów, opis, zaangażowanie, czynniki, współpraca.',
   year: 'Okresowa ocena realizacji IPR – co najmniej raz w roku. Ten sam układ co ocena półroczna, z porównaniem początku i końca roku.',
@@ -680,12 +705,16 @@ const ASSESS_HELP = {
 };
 
 function newAssessSheet(opts = {}) {
-  const mine = opts.type && kitOwnFor(opts.type); if (mine && !opts.builtin) return ownDocSheet(mine); // dokument terapeuty ma pierwszeństwo
+  const mine = opts.type && kitOwnFor(opts.type); if (mine && !opts.builtin) return ownDocSheet(mine, opts); // dokument terapeuty ma pierwszeństwo
   if (!state.participants.length) return sheet({ title: 'Brak uczestników', body: h('p', null, 'Najpierw dodaj uczestników (zakładka Uczestnicy) i wystaw im oceny w dzienniku.'), actions: [{ label: 'Anuluj' }, { label: 'Przejdź do uczestników', kind: 'primary', onClick: () => go('participants') }] });
   const role = roleWs();
-  const group = role ? groupOf(role.id) : [];
-  const first = opts.participantId || (group[0] || state.participants[0]).id;
-  const d = { type: opts.type || 'half', who: first, date: opts.date || todayIso(), scope: 'role' };
+  // ocena miesięczna: miesiąc roboczy, jeśli już trwa albo minął (planowany następny miesiąc nie ma jeszcze ocen)
+  const evalDate = (type) => { const m = workMonth(); return type === 'month' && m < todayIso().slice(0, 7) ? periodEnd(m) : todayIso(); };
+  const d = { type: opts.type || 'half', who: opts.participantId || '', date: opts.date || evalDate(opts.type), dateTouched: !!opts.date, scope: 'role' };
+  // ocena miesięczna dotyczy grupy tego miesiąca, pozostałe – grupy miesiąca roboczego
+  const groupNow = () => (role ? (d.type === 'month' ? groupOf(role.id, d.date) : groupOf(role.id)) : []);
+  if (!d.who) d.who = role && groupNow().length > 1 && d.type === 'month' ? 'grp' : (groupNow()[0] || state.participants[0]).id;
+  const whoBox = h('div');
   const per = h('div', { class: 'muted small' });
   const help = h('div', { class: 'note-box' });
   const scopeBox = h('div');
@@ -694,30 +723,33 @@ function newAssessSheet(opts = {}) {
     help.replaceChildren(iconEl('info', 16), h('div', null, ASSESS_HELP[d.type]));
     scopeBox.replaceChildren(...(['half', 'year', 'month'].includes(d.type) && role ? [field('Zakres oceny', segmented([{ value: 'role', label: `Moja część – ${wsShort(role)}` }, { value: 'all', label: 'Całościowa – rada programowa' }], d.scope, (v) => { d.scope = v; }))] : []));
   };
-  drawPer();
-  const opts2 = [
-    ...(role && group.length ? [{ value: 'grp:' + role.id, label: `Wszyscy z mojej grupy – ${wsShort(role)} (${group.length})` }] : []),
-    ...group.map((p) => ({ value: p.id, label: `${p.lastName} ${p.firstName}${wsById(p.workshopId) ? ' – ' + wsShort(wsById(p.workshopId)) : ''}` })),
-    ...state.participants.filter((p) => !group.includes(p)).map((p) => ({ value: p.id, label: `${p.lastName} ${p.firstName}${wsById(p.workshopId) ? ' – ' + wsShort(wsById(p.workshopId)) : ''}${group.length ? ' (spoza grupy)' : ''}` }))
-  ];
+  const wsName = (p) => (allDocs() && wsById(p.workshopId) ? ' – ' + wsShort(wsById(p.workshopId)) : '');
+  const drawWho = () => {
+    const group = groupNow(); if (d.who === 'grp' && !group.length) d.who = state.participants[0].id;
+    whoBox.replaceChildren(select([
+      ...(group.length ? [{ value: 'grp', label: `Wszyscy z mojej grupy (${group.length})` }] : []),
+      ...group.map((p) => ({ value: p.id, label: `${p.lastName} ${p.firstName}${wsName(p)}` })),
+      ...state.participants.filter((p) => !group.includes(p)).map((p) => ({ value: p.id, label: `${p.lastName} ${p.firstName}${wsName(p)}${group.length ? ' (spoza grupy)' : ''}` }))
+    ], d.who, (v) => { d.who = v; }, { style: 'width:100%' }));
+  };
+  const dateInput = h('input', { class: 'input full', type: 'date', value: d.date, onchange: (e) => { if (!e.target.value) { e.target.value = d.date; return; } d.date = e.target.value; d.dateTouched = true; drawPer(); drawWho(); } });
+  drawPer(); drawWho();
   sheet({
     title: 'Nowa ocena', wide: true,
-    subtitle: role ? `Rola: ${role.name}. Ocena powstaje z ocen z dziennika z wybranego okresu.` : 'Wybierz swoją rolę na ekranie kafelków, żeby oceny dotyczyły Twojej części pracy z uczestnikiem.',
+    subtitle: role ? `Rola: ${role.name}. Ocena powstaje z ocen z dziennika z wybranego okresu.` : 'Wybierz swoją rolę, żeby oceny dotyczyły Twojej części pracy z uczestnikiem.',
     body: h('div', null,
-      field('Rodzaj', segmented([{ value: 'half', label: 'Półroczna' }, { value: 'year', label: 'Roczna' }, { value: 'iprmod', label: 'Modyfikacja IPR' }, { value: 'complex', label: 'Kompleksowa' }, { value: 'month', label: 'Miesięczna' }], d.type, (v) => { d.type = v; drawPer(); })),
-      h('div', { class: 'form-grid two' },
-        field('Uczestnik', select(opts2, d.who, (v) => { d.who = v; }, { style: 'width:100%' })),
-        field('Data (dzień w ocenianym okresie)', h('input', { class: 'input full', type: 'date', value: d.date, onchange: (e) => { d.date = e.target.value; drawPer(); } }))),
+      field('Rodzaj', segmented([{ value: 'half', label: 'Półroczna' }, { value: 'year', label: 'Roczna' }, { value: 'iprmod', label: 'Modyfikacja IPR' }, { value: 'complex', label: 'Kompleksowa' }, { value: 'month', label: 'Miesięczna' }], d.type, (v) => { d.type = v; if (!d.dateTouched) { d.date = evalDate(v); dateInput.value = d.date; } drawPer(); drawWho(); })),
+      h('div', { class: 'form-grid two' }, field('Uczestnik', whoBox), field('Data (dzień w ocenianym okresie)', dateInput)),
       scopeBox, per, help),
     actions: [{ label: 'Anuluj' }, { label: 'Utwórz', kind: 'primary', onClick: async () => {
       try {
         const req = (pid) => api.createAssessment({ type: d.type, participantId: pid, date: d.date, role: roleId(), scope: d.scope });
-        if (d.who.startsWith('grp:')) {
-          const ppl = groupOf(d.who.slice(4));
+        if (d.who === 'grp') {
+          const ppl = groupNow();
           for (const p of ppl) await req(p.id);
           state.assessments = await api.listAssessments(); state.view = 'assessments'; render();
           toast(`Utworzono ${ppl.length} ${plural(ppl.length, 'dokument', 'dokumenty', 'dokumentów')}`, 'success');
-        } else { const a = await req(d.who); state.assessments = await api.listAssessments(); showAssess(a); }
+        } else { const a = await req(d.who); state.assessments = await api.listAssessments(); await showAssess(a); if (opts.agent) agentStart(); }
       } catch (e) { errToast(e); return false; }
     } }]
   });
@@ -958,7 +990,7 @@ function viewIprMod() {
       h('div', { class: 'iprm-top' },
         select(I.decisions, g.decision, (v) => { g.decision = v; touchAssess(); rerenderKeep(); }, { class: 'input' }),
         select([{ value: '', label: '— obszar —' }, ...areas], g.areaId || '', (v) => { const ar = areas.find((x) => x.value === v); g.areaId = v; if (ar) { g.part = ar.part; g.profileId = ar.w.id; } touchAssess(); rerenderKeep(); }, { class: 'input' }),
-        h('div', { class: 'spacer' }),
+        h('div', { class: 'spacer' }), agentBtn('assessments', state.assess.id),
         h('button', { class: 'icon-btn', title: 'Usuń cel z dokumentu', onclick: () => { m.goals.splice(m.goals.indexOf(g), 1); touchAssess(); rerenderKeep(); }, html: icon('trash', 14) })),
       autoGrow(h('textarea', { class: 'input', rows: 1, placeholder: 'Cel zindywidualizowany', value: g.text || '', oninput: (e) => { g.text = e.target.value; touchAssess(); } })),
       g.decision === 'zakonczenie' || g.decision === 'modyfikacja' ? field(g.decision === 'zakonczenie' ? 'Uzasadnienie zakończenia' : 'Na czym polega zmiana', inp(g, 'reason')) : null,
@@ -1013,10 +1045,10 @@ function viewDeadlines() {
         x.status === 'overdue' || x.status === 'soon' ? h('button', { class: 'btn plain sm', onclick: () => newAssessSheet({ type: x.type, participantId: r.participantId }) }, iconEl('plus', 11), 'Utwórz') : null);
     };
     body.replaceChildren(h('div', { class: 'card', style: { overflow: 'hidden' } }, h('table', { class: 'tbl list deadlines' },
-      h('thead', null, h('tr', null, h('th', null, 'Uczestnik'), h('th', null, 'Pracownia'), h('th', null, 'Przyjęcie'), h('th', null, 'Ocena półroczna'), h('th', null, 'Ocena roczna'), h('th', null, 'Ocena kompleksowa'))),
+      h('thead', null, h('tr', null, h('th', null, 'Uczestnik'), allDocs() ? h('th', null, 'Pracownia') : null, h('th', null, 'Przyjęcie'), h('th', null, 'Ocena półroczna'), h('th', null, 'Ocena roczna'), h('th', null, 'Ocena kompleksowa'))),
       h('tbody', null, rows.map((r) => h('tr', null,
         h('td', null, h('div', { class: 'who' }, h('span', { class: 'avatar' }, r.name.charAt(0)), h('b', null, r.name))),
-        h('td', { class: 'muted' }, wsShort(wsById(r.workshopId)) || '—'),
+        allDocs() ? h('td', { class: 'muted' }, wsShort(wsById(r.workshopId)) || '—') : null,
         h('td', { class: 'muted' }, fmtDate(r.admission)),
         ...r.items.map((x) => cell(r, x))))))));
   };
@@ -1064,8 +1096,8 @@ function viewTemplates() {
           h('tbody', null, docs.slice(0, 30).map((a) => h('tr', { class: 'clickable', onclick: () => openAssess(a.id) }, h('td', null, h('b', null, a.name)), h('td', null, h('span', { class: 'chip gold' }, assessKind(a))), h('td', { class: 'muted' }, fmtDate(a.date)))))))] : null));
 }
 
-function newTemplateSheet({ templateId, builtin }) {
-  const mine = kitOwnFor('tpl:' + templateId); if (mine && !builtin) return ownDocSheet(mine);
+function newTemplateSheet({ templateId, builtin, agent }) {
+  const mine = kitOwnFor('tpl:' + templateId); if (mine && !builtin) return ownDocSheet(mine, { agent });
   const d = tplDef(templateId);
   if (!d) return;
   const own = !d.roles || (roleId() && d.roles.includes(roleId()));
@@ -1074,8 +1106,10 @@ function newTemplateSheet({ templateId, builtin }) {
   const role = roleOf();
   const group = role ? groupOf(role.id) : [];
   if (d.scope === 'participant' && !state.participants.length) return sheet({ title: 'Brak uczestników', body: h('p', null, 'Najpierw dodaj uczestników.'), actions: [{ label: 'OK' }] });
-  const v = { who: (group[0] || state.participants[0] || {}).id, date: todayIso() };
-  const opts = [...group, ...state.participants.filter((p) => !group.includes(p))].map((p) => ({ value: p.id, label: `${p.lastName} ${p.firstName}${wsById(p.workshopId) ? ' – ' + wsShort(wsById(p.workshopId)) : ''}` }));
+  // data jak w zestawie: plany miesięczne na miesiąc roboczy, roczne od października na następny rok
+  const kitItem = state.kit && state.kit.catalog.find((c) => c.id === 'tpl:' + d.id);
+  const v = { who: (group[0] || state.participants[0] || {}).id, date: (kitItem && kitItem.date) || todayIso() };
+  const opts = [...group, ...state.participants.filter((p) => !group.includes(p))].map((p) => ({ value: p.id, label: `${p.lastName} ${p.firstName}${allDocs() && wsById(p.workshopId) ? ' – ' + wsShort(wsById(p.workshopId)) : ''}` }));
   sheet({
     title: d.title, subtitle: d.desc, wide: true,
     body: h('div', null,
@@ -1087,7 +1121,7 @@ function newTemplateSheet({ templateId, builtin }) {
         field(d.period === 'calendar' ? 'Rok (dowolny dzień roku)' : d.period === 'month' ? 'Miesiąc (dowolny dzień miesiąca)' : 'Data dokumentu', h('input', { class: 'input full', type: 'date', value: v.date, onchange: (e) => { v.date = e.target.value; } }))),
       h('div', { class: 'note-box' }, iconEl('info', 16), h('div', null, d.period === 'complex' ? 'Okres: 3 lata przed datą dokumentu (nie wcześniej niż przyjęcie do warsztatu).' : d.period === 'calendar' ? 'Okres: rok kalendarzowy.' : d.period === 'month' ? 'Okres: miesiąc kalendarzowy. Tematy dobiorą się do pory roku i potrzeb grupy z banku zajęć pracowni.' : 'Okres: 12 miesięcy przed datą dokumentu – z tych ocen Sheherezada podpowie treść.'))),
     actions: [{ label: 'Anuluj' }, { label: 'Utwórz', kind: 'primary', onClick: async () => {
-      try { const t = await api.createAssessment({ type: 'tpl', templateId: d.id, participantId: d.scope === 'participant' ? v.who : null, date: v.date, role: v0.role || roleId() }); state.assessments = await api.listAssessments(); showAssess(t); } catch (e) { errToast(e); return false; }
+      try { const t = await api.createAssessment({ type: 'tpl', templateId: d.id, participantId: d.scope === 'participant' ? v.who : null, date: v.date, role: v0.role || roleId() }); state.assessments = await api.listAssessments(); await showAssess(t); if (agent) agentStart(); } catch (e) { errToast(e); return false; }
     } }]
   });
 }
@@ -1160,6 +1194,7 @@ function viewTemplate() {
       h('button', { class: 'icon-btn', title: 'Wróć do wzorów', onclick: () => go('templates'), html: icon('chevronL', 18) }),
       h('h1', null, person ? fullName(person) : d.scope === 'all' ? 'Wszystkie pracownie' : `Grupa – ${wsShort(wsById(t.role)) || 'warsztat'}`), h('span', { class: 'chip gold' }, d.title),
       h('span', { class: 'save-state', id: 'save-state' }, 'Zapisano'), h('div', { class: 'spacer' }),
+      agentBtn('assessments', t.id),
       h('button', { class: 'btn', title: 'Odśwież treść z dziennika ocen (zaznaczenia i teksty automatyczne; poprawione teksty zostają)', onclick: () => reload(true) }, iconEl('refresh', 14), 'Z ocen'),
       h('button', { class: 'btn', onclick: previewAssess }, iconEl('eye', 14), 'Podgląd'),
       h('button', { class: 'btn', onclick: (e) => exportAssess(e.currentTarget, 'docx') }, iconEl('doc', 14), 'DOCX'),
@@ -1178,49 +1213,55 @@ function viewTemplate() {
 // ───────────────────────── UCZESTNICY ─────────────────────────
 function viewParticipants() {
   const ws = realWorkshops();
+  const many = allDocs(); // widok kierownika: wszystkie pracownie; w roli – tylko własna
+  if (!many) state.peopleFilter = '';
   const list = state.participants.filter((p) => !state.peopleFilter || p.workshopId === state.peopleFilter);
+  const ids = list.map((p) => p.id); const month = hasMonthGroups() ? new Set(groupInfo().list.map((p) => p.id)) : null;
   const importSheet = () => {
-    let wid = state.peopleFilter || '';
+    let wid = state.peopleFilter || myWsId();
     const ta = h('textarea', { class: 'input', rows: 7, placeholder: 'Wklej tabelę z nagłówkami (np. z Excela): Nazwisko, Imię, Data urodzenia, PESEL…' });
     const done = async (r) => { if (!r) return; state.participants = await api.listParticipants(); toast(`Dodano: ${r.added}, zaktualizowano: ${r.updated}`, 'success', 5000); render(); };
     sheet({
       title: 'Import uczestników', wide: true,
       subtitle: 'Wczytaj listę z pliku Excel (.xlsx), CSV lub XML albo wklej tabelę skopiowaną z innego programu. Kolumny są rozpoznawane po nagłówkach.',
       body: h('div', null,
-        field('Przypisz nowych uczestników do pracowni', select([{ value: '', label: '— bez przypisania —' }, ...ws.map((w) => ({ value: w.id, label: w.name }))], wid, (v) => { wid = v; }, { style: 'width:100%' })),
+        !many ? null : field('Przypisz nowych uczestników do pracowni', select([{ value: '', label: '— bez przypisania —' }, ...ws.map((w) => ({ value: w.id, label: w.name }))], wid, (v) => { wid = v; }, { style: 'width:100%' })),
         h('div', { style: { margin: '10px 0' } }, h('button', { class: 'btn primary', onclick: (e) => busy(e.currentTarget, async () => { try { await done(await api.importParticipantsFile(wid)); } catch (er) { errToast(er); } }, 'Wczytuję…') }, iconEl('upload', 14), 'Wczytaj plik…')),
         field('…albo wklej tabelę', ta)),
       actions: [{ label: 'Zamknij' }, { label: 'Importuj wklejone', kind: 'primary', onClick: async () => { try { await done(await api.importParticipantsText(ta.value, wid)); } catch (e) { errToast(e); return false; } } }]
     });
   };
   let body;
-  if (!state.participants.length) body = emptyState('people', 'Dodaj uczestników warsztatu', 'Każdy uczestnik jest przypisany do pracowni. Na podstawie jego ocen cząstkowych plany uwzględniają pracę indywidualną, a oceny okresowe opisują postępy.', h('div', { style: { display: 'flex', gap: '8px', justifyContent: 'center' } }, h('button', { class: 'btn lg', onclick: () => editParticipant(null) }, iconEl('plus', 15), 'Dodaj uczestnika'), h('button', { class: 'btn primary lg', onclick: openIntake }, iconEl('upload', 15), 'Wrzuć ich dokumenty'), h('button', { class: 'btn lg', onclick: importSheet }, iconEl('table', 15), 'Importuj listę')));
+  if (!state.participants.length) body = emptyState('people', 'Dodaj uczestników warsztatu', 'Na podstawie ocen cząstkowych uczestnika plany uwzględniają pracę indywidualną, a oceny okresowe opisują postępy.', h('div', { style: { display: 'flex', gap: '8px', justifyContent: 'center' } }, h('button', { class: 'btn lg', onclick: () => editParticipant(null) }, iconEl('plus', 15), 'Dodaj uczestnika'), h('button', { class: 'btn primary lg', onclick: openIntake }, iconEl('upload', 15), 'Wrzuć ich dokumenty'), h('button', { class: 'btn lg', onclick: importSheet }, iconEl('table', 15), 'Importuj listę')));
   else body = h('div', { class: 'card', style: { overflow: 'hidden' } }, h('table', { class: 'tbl list' },
-    h('thead', null, h('tr', null, h('th', null, `Uczestnik (${list.length})`), h('th', null, 'Pracownia'), h('th', null, 'Orzeczenie'), h('th', null, 'Data przyjęcia'), h('th', null, 'Cele IPR'), h('th', null, ''))),
+    h('thead', null, h('tr', null, Bulk.th('people', ids), h('th', null, `Uczestnik (${list.length})`), many ? h('th', null, 'Pracownia') : month ? h('th', null, monthName(workMonth())) : null, h('th', null, 'Orzeczenie'), h('th', null, 'Data przyjęcia'), h('th', null, 'Cele IPR'), h('th', null, ''))),
     h('tbody', null, list.map((p) => h('tr', { class: 'clickable' + (p.active === false ? ' off' : ''), onclick: () => editParticipant(p) },
+      Bulk.td('people', p.id, ids, `${p.lastName} ${p.firstName}`),
       h('td', null, h('div', { class: 'who' }, h('span', { class: 'avatar' }, (p.lastName || '?').charAt(0)), h('b', null, `${p.lastName} ${p.firstName}`), p.active === false ? h('span', { class: 'chip' }, 'nieaktywny') : null)),
-      h('td', null, wsById(p.workshopId) ? wsById(p.workshopId).name : h('span', { class: 'muted' }, '— nieprzypisany —')),
+      many ? h('td', null, wsById(p.workshopId) ? wsById(p.workshopId).name : h('span', { class: 'muted' }, '— nieprzypisany —')) : month ? h('td', null, month.has(p.id) ? h('span', { class: 'chip green' }, 'w grupie') : h('span', { class: 'muted' }, '—')) : null,
       h('td', { class: 'muted small' }, describeDis(p.disability) || '—'),
       h('td', { class: 'muted' }, fmtDate(p.admission)),
       h('td', null, (p.iprGoals || []).length || '—'),
       h('td', { style: { textAlign: 'right' } }, h('button', { class: 'icon-btn', title: 'Usuń', onclick: (e) => { e.stopPropagation(); sheet({ title: 'Usunąć uczestnika?', body: h('p', null, `${fullName(p)} zostanie usunięty z aplikacji razem z ocenami cząstkowymi i ocenami okresowymi. Zamiast tego możesz oznaczyć uczestnika jako nieaktywnego.`), actions: [{ label: 'Anuluj' }, { label: 'Usuń', kind: 'danger', onClick: async () => { await api.removeParticipant(p.id); await reloadData(); render(); } }] }); }, html: icon('trash', 15) })))))));
   return h('div', null,
     h('div', { class: 'toolbar' }, h('h1', null, 'Uczestnicy'), h('div', { class: 'spacer' }),
-      state.participants.length ? select([{ value: '', label: 'Wszystkie pracownie' }, ...ws.map((w) => ({ value: w.id, label: w.name }))], state.peopleFilter, (v) => { state.peopleFilter = v; render(); }) : null,
+      month && state.participants.length ? h('button', { class: 'btn', onclick: () => go('month') }, iconEl('calendar', 14), 'Grupa miesiąca') : null,
+      many && state.participants.length ? select([{ value: '', label: 'Wszystkie pracownie' }, ...ws.map((w) => ({ value: w.id, label: w.name }))], state.peopleFilter, (v) => { state.peopleFilter = v; render(); }) : null,
       h('button', { class: 'btn', onclick: openIntake }, iconEl('upload', 14), 'Z dokumentów'),
       h('button', { class: 'btn', onclick: importSheet }, iconEl('table', 14), 'Importuj listę'),
       h('button', { class: 'btn primary', onclick: () => editParticipant(null) }, iconEl('plus', 14), 'Dodaj uczestnika')),
-    h('div', { class: 'page' }, body,
+    h('div', { class: 'page' }, body, Bulk.bar('people', ids, (x) => removeData({ participants: x }, { note: 'Osobę, która tylko przestała chodzić na zajęcia, możesz zamiast tego oznaczyć w karcie jako nieaktywną.' })),
       h('p', { class: 'group-footer', style: { maxWidth: '900px' } }, 'Dane uczestników są przechowywane wyłącznie na tym komputerze. Do AI nie trafiają imiona, nazwiska, PESEL, daty urodzenia ani adresy – pilnuje tego strażnik prywatności.')));
 }
 
 function editParticipant(p) {
   const isNew = !p;
-  const d = JSON.parse(JSON.stringify(p || { id: newId(), firstName: '', lastName: '', gender: 'm', birthDate: '', pesel: '', refStyle: 'imie', workshopId: state.peopleFilter || '', admission: '', iprGoals: [], notes: '', active: true }));
+  const d = JSON.parse(JSON.stringify(p || { id: newId(), firstName: '', lastName: '', gender: 'm', birthDate: '', pesel: '', refStyle: 'imie', workshopId: state.peopleFilter || myWsId(), admission: '', iprGoals: [], notes: '', active: true }));
   d.iprGoals = d.iprGoals || [];
   const inp = (key, attrs = {}) => h('input', { class: 'input full', value: d[key] || '', ...attrs, oninput: (e) => { d[key] = e.target.value; } });
   const goals = h('div', { class: 'goals' });
-  const goalAreas = state.workshops.flatMap((w) => w.areas.map((ar) => ({ value: ar.id, label: `${wsShort(w)} · ${ar.name}`, part: ar.ipr || (w.general ? 'I' : 'III'), wid: w.id })));
+  const usedAreas = new Set(d.iprGoals.map((g) => g.profileId)); // cele innych profili już wpisane w karcie zostają opisane
+  const goalAreas = state.workshops.filter((w) => myProfiles().includes(w) || usedAreas.has(w.id)).flatMap((w) => w.areas.map((ar) => ({ value: ar.id, label: `${wsShort(w)} · ${ar.name}`, part: ar.ipr || (w.general ? 'I' : 'III'), wid: w.id })));
   const drawGoals = () => goals.replaceChildren(...d.iprGoals.map((g, i) => h('div', { class: 'goal-row' },
     autoGrow(h('textarea', { class: 'input', rows: 1, value: g.text, placeholder: 'np. Samodzielne przygotowanie kanapki z zachowaniem zasad higieny', oninput: (e) => { g.text = e.target.value; } })),
     select([{ value: '', label: '— obszar —' }, ...goalAreas], g.areaId || '', (v) => { const ar = goalAreas.find((x) => x.value === v); g.areaId = v; g.part = ar ? ar.part : ''; g.profileId = ar ? ar.wid : ''; }, { class: 'input goal-area' }),
@@ -1238,8 +1279,8 @@ function editParticipant(p) {
         field('Płeć (formy gramatyczne)', segmented([{ value: 'm', label: 'Mężczyzna' }, { value: 'k', label: 'Kobieta' }], d.gender, (v) => { d.gender = v; })),
         field('Data urodzenia', inp('birthDate', { type: 'date' })), field('PESEL (opcjonalnie)', inp('pesel', { maxlength: 11 })),
         field('Data przyjęcia do WTZ', inp('admission', { type: 'date' })),
-        field('Pracownia', select([{ value: '', label: '— nieprzypisany —' }, ...realWorkshops().map((w) => ({ value: w.id, label: w.name }))], d.workshopId || '', (v) => { d.workshopId = v; }, { style: 'width:100%' })),
-        field('Wsparcie specjalistów', h('div', { class: 'checks' }, state.workshops.filter(isSpec).map((w) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: (d.support || []).includes(w.id), onchange: (e) => { d.support = e.target.checked ? [...(d.support || []), w.id] : (d.support || []).filter((x) => x !== w.id); } }), wsShort(w))))),
+        field('Pracownia', select([{ value: '', label: '— nieprzypisany —' }, ...cardWorkshops(d.workshopId).map((w) => ({ value: w.id, label: w.name }))], d.workshopId || '', (v) => { d.workshopId = v; }, { style: 'width:100%' })),
+        !allDocs() && !isSpec(roleWs()) ? null : field(allDocs() ? 'Wsparcie specjalistów' : 'Moje wsparcie', h('div', { class: 'checks' }, state.workshops.filter((w) => isSpec(w) && (allDocs() || w.id === roleId())).map((w) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: (d.support || []).includes(w.id), onchange: (e) => { d.support = e.target.checked ? [...(d.support || []), w.id] : (d.support || []).filter((x) => x !== w.id); } }), wsShort(w))))),
         field('W opisach nazywaj osobę', select(state.info.refStyles, d.refStyle || 'imie', (v) => { d.refStyle = v; }, { style: 'width:100%' })),
         field('Status', h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: d.active !== false, onchange: (e) => { d.active = e.target.checked; } }), 'aktywny uczestnik'))),
       h('h3', { class: 'group-title', style: { marginTop: '14px' } }, 'Orzeczenie i dostosowania'),
@@ -1295,8 +1336,8 @@ function viewWorkshops() {
     ...grp('Specjaliści', list.filter(isSpec)),
     ...grp('Pracownie', list.filter((x) => !x.general && !isSpec(x))),
     ...grp('Wspólne', list.filter((x) => x.general)),
-    h('button', { class: 'btn plain sm', style: { margin: '6px' }, onclick: () => newWorkshopSheet() }, iconEl('plus', 12), 'Dodaj pracownię'),
-    (state.info.templates || []).some((t) => !list.some((x) => x.id === t.id)) ? h('button', { class: 'btn plain sm', style: { margin: '0 6px 6px' }, onclick: () => templateSheet() }, iconEl('books', 12), 'Z szablonu…') : null);
+    !allDocs() ? null : h('button', { class: 'btn plain sm', style: { margin: '6px' }, onclick: () => newWorkshopSheet() }, iconEl('plus', 12), 'Dodaj pracownię'),
+    allDocs() && (state.info.templates || []).some((t) => !list.some((x) => x.id === t.id)) ? h('button', { class: 'btn plain sm', style: { margin: '0 6px 6px' }, onclick: () => templateSheet() }, iconEl('books', 12), 'Z szablonu…') : null);
 
   let main;
   if (!w) main = h('div', { class: 'card card-pad' }, h('div', { class: 'empty' }, 'Dodaj pierwszą pracownię.'));
@@ -1335,7 +1376,7 @@ function viewWorkshops() {
         aiOn() && !w.general ? h('button', { class: 'btn sm ai', title: 'AI zaproponuje obszary, umiejętności i bank zajęć dla tej pracowni', onclick: () => aiProfileSheet(w) }, iconEl('sparkles', 13), 'Uzupełnij z AI') : null,
         h('button', { class: 'icon-btn', title: 'Eksportuj profil do pliku', onclick: async () => { try { await saveWorkshopsSoon.flush(); const r = await api.exportWorkshops([w.id]); if (r) toast('Zapisano profil', 'success'); } catch (e) { errToast(e); } }, html: icon('arrowDown', 15) }),
         (state.info.roles || []).some((r) => r.id === w.id) || w.general ? h('button', { class: 'btn sm', title: 'Przywróć ten profil z zestawu startowego Sheherezady', onclick: () => sheet({ title: 'Przywrócić profil z zestawu startowego?', body: h('p', null, `Obszary, umiejętności i zajęcia profilu „${w.name}” zostaną zastąpione zestawem startowym. Prowadzący zostaje.`), actions: [{ label: 'Anuluj' }, { label: 'Przywróć', kind: 'danger', onClick: async () => { try { await saveWorkshopsSoon.flush(); state.workshops = await api.resetWorkshop(w.id); render(); } catch (e) { errToast(e); } } }] }) }, iconEl('refresh', 12), 'Przywróć') : null,
-        !w.general ? h('button', { class: 'icon-btn', title: 'Usuń profil', onclick: () => sheet({ title: 'Usunąć pracownię?', body: h('p', null, `Profil „${w.name}” zostanie usunięty. Istniejące plany tej pracowni nie będą mogły być edytowane, a oceny cząstkowe jej umiejętności przestaną być widoczne.`), actions: [{ label: 'Anuluj' }, { label: 'Usuń', kind: 'danger', onClick: () => { state.workshops = list.filter((x) => x.id !== w.id); changed(); redraw(); } }] }), html: icon('trash', 15) }) : null),
+        !w.general && allDocs() ? h('button', { class: 'icon-btn', title: 'Usuń profil', onclick: () => sheet({ title: 'Usunąć pracownię?', body: h('p', null, `Profil „${w.name}” zostanie usunięty. Istniejące plany tej pracowni nie będą mogły być edytowane, a oceny cząstkowe jej umiejętności przestaną być widoczne.`), actions: [{ label: 'Anuluj' }, { label: 'Usuń', kind: 'danger', onClick: () => { state.workshops = state.workshops.filter((x) => x.id !== w.id); changed(); redraw(); } }] }), html: icon('trash', 15) }) : null),
       h('div', { class: 'card card-pad ed-card' },
         h('div', { class: 'form-grid two' },
           field('Prowadzący (instruktor / terapeuta)', h('input', { class: 'input full', value: w.instructor || '', placeholder: 'puste = autor z Ustawień', oninput: (e) => { w.instructor = e.target.value; changed(); } })),
@@ -1354,8 +1395,8 @@ function viewWorkshops() {
   return h('div', null,
     h('div', { class: 'toolbar' }, h('h1', null, 'Profile i bank zajęć'), h('div', { class: 'spacer' }),
       h('button', { class: 'btn', onclick: async () => { try { await saveWorkshopsSoon.flush(); const r = await api.importWorkshops(); if (r) { state.workshops = r.workshops; toast(`Wczytano: ${r.added} nowe, ${r.replaced} zastąpione`, 'success'); render(); } } catch (e) { errToast(e); } } }, iconEl('upload', 14), 'Wczytaj profile'),
-      h('button', { class: 'btn', onclick: async () => { try { await saveWorkshopsSoon.flush(); const r = await api.exportWorkshops(null); if (r) toast('Zapisano profile', 'success'); } catch (e) { errToast(e); } } }, iconEl('arrowDown', 14), 'Zapisz wszystkie'),
-      h('button', { class: 'btn', onclick: () => sheet({ title: 'Przywrócić zestaw startowy?', body: h('p', null, 'Wszystkie profile pracowni zostaną zastąpione zestawem startowym. Plany, uczestnicy i oceny zostają, ale zajęcia i umiejętności spoza zestawu przestaną być widoczne.'), actions: [{ label: 'Anuluj' }, { label: 'Przywróć', kind: 'danger', onClick: async () => { await saveWorkshopsSoon.flush(); state.workshops = await api.resetWorkshops(); render(); } }] }) }, iconEl('refresh', 14), 'Zestaw startowy')),
+      !allDocs() ? null : h('button', { class: 'btn', onclick: async () => { try { await saveWorkshopsSoon.flush(); const r = await api.exportWorkshops(null); if (r) toast('Zapisano profile', 'success'); } catch (e) { errToast(e); } } }, iconEl('arrowDown', 14), 'Zapisz wszystkie'),
+      !allDocs() ? null : h('button', { class: 'btn', onclick: () => sheet({ title: 'Przywrócić zestaw startowy?', body: h('p', null, 'Wszystkie profile pracowni zostaną zastąpione zestawem startowym. Plany, uczestnicy i oceny zostają, ale zajęcia i umiejętności spoza zestawu przestaną być widoczne.'), actions: [{ label: 'Anuluj' }, { label: 'Przywróć', kind: 'danger', onClick: async () => { await saveWorkshopsSoon.flush(); state.workshops = await api.resetWorkshops(); render(); } }] }) }, iconEl('refresh', 14), 'Zestaw startowy')),
     h('div', { class: 'page' },
       h('div', { class: 'note-box' }, iconEl('info', 16), h('div', null, h('b', null, 'Profil pracowni decyduje o planach i ocenach. '), 'Plany pracy składają się wyłącznie z zajęć z banku pracowni, a oceny cząstkowe dotyczą umiejętności z jej obszarów. Profil „Umiejętności ogólne” jest wspólny dla wszystkich uczestników. Zestaw startowy możesz dowolnie zmieniać, a profile zapisać do pliku i przenieść na inny komputer.')),
       h('div', { class: 'lib' }, side, main)));
@@ -1475,7 +1516,8 @@ function settingsGeneral() {
       row('Warsztat (nagłówek dokumentów)', textArea(s.profile.institution, (v) => saveSettings({ profile: { institution: v } }), { rows: 3, placeholder: 'Warsztat Terapii Zajęciowej …\nulica i numer\nkod pocztowy, miejscowość' }), { icon: 'home', color: 'var(--indigo)', stack: true })
     ], 'Te dane trafiają do nagłówka i podpisu planów oraz ocen. Prowadzącego pracownię ustawisz w jej profilu.'),
     group('Sheherezada', [
-      row('Moja rola', select([{ value: '', label: '— wybierz —' }, ...(state.info.roles || []).map((r) => ({ value: r.id, label: r.kind === 'specialist' ? r.label : 'Pracownia ' + r.label.charAt(0).toLowerCase() + r.label.slice(1) }))], roleId(), (v) => Shell.setRole(v)), { icon: 'person', color: 'var(--purple)', hint: 'Rola ustawia domyślny profil planów, ocen i dziennika. Zmienisz ją też na ekranie kafelków.' }),
+      row('Moja rola', h('div', { class: 'role-set' }, h('b', null, roleDef() ? Shell.roleLabel(roleDef()) : 'nie wybrano'), h('button', { class: 'btn', id: 'role-change', onclick: () => sheet({ title: 'Zmienić rolę?', body: h('p', null, 'Aplikacja przełączy się na inną rolę i pokaże tylko jej kafelki, plany i oceny. Dokumenty obecnej roli zostają na komputerze – zobaczysz je po powrocie do niej.'), actions: [{ label: 'Anuluj' }, { label: 'Wybierz inną rolę', kind: 'primary', onClick: () => { Shell.pickRole(); } }] }) }, 'Zmień rolę…')), { icon: 'person', color: 'var(--purple)', hint: 'Rolę wybierasz raz. Od niej zależy, które kafelki, dokumenty i zajęcia widzisz.' }),
+      Object.values((state.settings.shell.source || {})[roleId()] || {}).some(Boolean) ? row('Zapamiętany wybór: mój wzór czy od podstaw', h('button', { class: 'btn', id: 'source-reset', onclick: async () => { await saveSettings({ shell: { source: { [roleId()]: Object.fromEntries(Object.keys(state.settings.shell.source[roleId()]).map((k) => [k, ''])) } } }, true); rerenderKeep(); toast('Sheherezada znowu zapyta przy każdym dokumencie', 'success', 2500); } }, 'Pytaj znowu'), { icon: 'scroll', color: 'var(--teal)' }) : null,
       row('Okładka przy starcie', toggle(state.settings.shell.cover !== false, (v) => saveSettings({ shell: { cover: v } }, true)), { icon: 'sparkles', color: 'var(--orange)' }),
       row('Podpowiedzi na ekranie kafelków', toggle(state.settings.shell.hints !== false, (v) => saveSettings({ shell: { hints: v } }, true)), { icon: 'info', color: 'var(--teal)' }),
       row('Widok kierownika – dokumenty wszystkich ról', toggle(!!state.settings.shell.allDocs, async (v) => { await saveSettings({ shell: { allDocs: v } }, true); await reloadData(); rerenderKeep(); }), { icon: 'eye', color: 'var(--indigo)', hint: 'Wyłączony: psycholog, logopeda i każda pracownia widzą tylko swoje plany, oceny i wzory. Włącz na komputerze kierownika lub przy pracy rady programowej.' })
@@ -1488,6 +1530,7 @@ function settingsGeneral() {
       row('Zaszyfrowany plik z danymi', h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
         h('button', { class: 'btn', onclick: vaultExportSheet }, iconEl('lock', 13), 'Zapisz do pliku…'),
         h('button', { class: 'btn', onclick: vaultImportSheet }, iconEl('unlock', 13), 'Wczytaj z pliku…')), { icon: 'lock', color: 'var(--green)', hint: 'Wszystkie dane (uczestnicy, oceny, plany, wzory, profile, skany) w jednym pliku zaszyfrowanym hasłem – do przeniesienia na inny komputer.' }),
+      row('Usuwanie danych', h('button', { class: 'btn', onclick: () => go('cleanup') }, iconEl('trash', 13), 'Wybierz, co usunąć…'), { icon: 'trash', color: 'var(--red)', hint: 'Kilka zaznaczonych pozycji, cała grupa albo wszystkie wprowadzone dane.' }),
       row('Folder danych aplikacji', h('span', { class: 'path', style: { maxWidth: '380px' } }, state.info.dataDir), { icon: 'folder', color: 'var(--orange)', hint: state.info.portable ? 'Wersja przenośna – dane leżą obok pliku .exe.' : 'Wszystkie dane są przechowywane wyłącznie na tym komputerze. Kopia tego folderu = kopia wszystkich danych.' }),
       row('Wersja', h('span', { class: 'muted' }, state.info.version), { icon: 'info', color: 'var(--text-3)' })
     ]));
@@ -1524,7 +1567,7 @@ function vaultExportSheet() {
     await check();
   } }, iconEl('sparkles', 12), 'Wygeneruj silne hasło');
   sheet({
-    title: 'Zaszyfrowany plik z danymi', subtitle: 'Do przeniesienia danych na inny komputer', wide: true,
+    title: 'Zapisz dane do pliku', subtitle: 'Na tym komputerze praca zapisuje się sama. Ten plik jest kopią – do przechowania albo przeniesienia na inny komputer.', wide: true,
     body: h('div', null,
       h('div', { class: 'note-box' }, iconEl('lock', 16), h('div', null, h('b', null, 'Co trafi do pliku: '), 'uczestnicy, oceny cząstkowe, plany, oceny, modyfikacje IPR, dokumenty ze wzorów, profile pracowni, ustawienia dokumentów i skany. Bez kont i kluczy AI. ',
         h('b', null, 'Szyfrowanie: '), 'klucz z hasła przez Argon2id (128 MiB pamięci), dane – AES-256-GCM z kontrolą integralności. Hasło nie jest nigdzie zapisywane.')),
@@ -1542,56 +1585,11 @@ function vaultExportSheet() {
         if (!r) return false;
         sheet({ title: 'Zapisano zaszyfrowany plik', body: h('div', null, h('p', null, h('b', null, r.name), ` (${Math.max(1, Math.round(r.size / 1024))} KB)`),
           h('p', { class: 'muted' }, `Uczestnicy: ${r.participants} · plany: ${r.plans} · oceny i dokumenty: ${r.assessments} · oceny cząstkowe: ${r.marks} · skany: ${r.scans}`),
-          h('p', { class: 'muted small', style: { marginTop: '8px' } }, 'Przenieś plik na drugi komputer (pendrive, poczta) i wczytaj go w Ustawienia → Ogólne → Zaszyfrowany plik z danymi. Hasło przekaż inną drogą niż plik.')), actions: [{ label: 'OK', kind: 'primary' }] });
+          h('p', { class: 'muted small', style: { marginTop: '8px' } }, 'Przenieś plik na drugi komputer (pendrive, poczta) i wczytaj go przyciskiem „Odczytaj” u góry okna. Wtedy wybierzesz, które dane i których uczestników przenieść. Hasło przekaż inną drogą niż plik.')), actions: [{ label: 'OK', kind: 'primary' }] });
       } catch (e) { errToast(e); return false; }
     } }]
   });
   setTimeout(() => a.input.focus(), 50);
-}
-
-async function vaultImportSheet() {
-  let f;
-  try { f = await api.vault.pick(); } catch (e) { return errToast(e); }
-  if (!f) return;
-  const st = { pw: '', summary: null, mode: 'merge', busy: false };
-  const p = pwField('Hasło pliku', (e) => { st.pw = e.target.value; });
-  const box = h('div');
-  const drawSummary = () => {
-    const r = st.summary;
-    box.replaceChildren(
-      h('div', { class: 'note-box ok' }, iconEl('check', 16), h('div', null, h('b', null, 'Plik odszyfrowany. '), `Zapisany ${fmtDate((r.created || '').slice(0, 10))}${r.app ? ` w Sheherezadzie ${r.app}` : ''}. `,
-        `Uczestnicy: ${r.participants} · plany: ${r.plans} · oceny i dokumenty: ${r.assessments} · oceny cząstkowe: ${r.marks} · profile: ${r.workshops} · skany: ${r.scans}.`)),
-      field('Jak wczytać?', segmented([{ value: 'merge', label: 'Dołącz do moich danych' }, { value: 'replace', label: 'Zastąp moje dane' }], st.mode, (v) => { st.mode = v; drawSummary(); })),
-      h('p', { class: 'muted small' }, st.mode === 'merge'
-        ? 'Nowi uczestnicy i dokumenty się dopiszą; gdy ten sam dokument jest w obu miejscach, zostaje nowsza wersja. Brakujące oceny cząstkowe i umiejętności w profilach też się dopiszą.'
-        : 'Wszystkie dane na tym komputerze zostaną zastąpione danymi z pliku (ustawienia AI tego komputera zostają). Obecne dane trafią do kopii w folderze danych.'));
-  };
-  const s = sheet({
-    title: 'Wczytaj zaszyfrowany plik', subtitle: f.name, wide: true,
-    onClose: () => { if (!st.done) api.vault.cancel(f.token); },
-    body: h('div', null, field('Hasło', p.el), box),
-    actions: [{ label: 'Anuluj' }, { label: 'Dalej', kind: 'primary', onClick: async () => {
-      if (st.busy) return false;
-      st.busy = true;
-      try {
-        if (!st.summary) {
-          st.summary = await api.vault.open(f.token, st.pw);
-          st.pw = ''; p.input.value = ''; p.el.style.display = 'none';
-          drawSummary();
-          const btn = [...s.panel.querySelectorAll('.sheet-actions .btn.primary')][0];
-          if (btn) btn.textContent = 'Wczytaj dane';
-          return false;
-        }
-        await flushAll();
-        const r = await api.vault.apply(f.token, st.mode);
-        st.done = true;
-        await loadSettings(); applyTheme(); await reloadData();
-        render(); if (window.Shell) Shell.renderTopbar();
-        toast(`Wczytano dane: ${r.participants} uczestn., ${r.assessments} dokum., ${r.plans} plan., ${r.marks} ocen cząstk., ${r.scans} skanów`, 'success', 4000);
-      } catch (e) { errToast(e); return false; } finally { st.busy = false; }
-    } }]
-  });
-  setTimeout(() => p.input.focus(), 50);
 }
 
 function settingsDocs() {

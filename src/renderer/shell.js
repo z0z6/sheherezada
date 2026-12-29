@@ -1,66 +1,64 @@
 'use strict';
-/* global api, state, h, icon, toast, sheet, go, reloadData, flushAll, render, renderSidebar, errToast, Scene,
-   kitItems, groupOf, newPlanSheet, newAssessSheet, newTemplateSheet, openIntake, openOwnNew, roleId, roleDef, wsById, saveSettings, plural */
-// Powłoka Sheherezady (na wzór Djina): okładka → ekran kafelków z wyborem roli → obszar roboczy
-// (z paskiem „Kafelki” u góry). Każdy kafelek otwiera od razu właściwe miejsce i okno tworzenia dokumentu.
+/* global api, state, h, icon, toast, go, reloadData, flushAll, render, renderSidebar, errToast, Scene, allDocs, groupOf, groupInfo, workMonth, inMonth, monthNav, hasMonthGroups,
+   askSource, vaultExportSheet, newPlanSheet, newAssessSheet, newTemplateSheet, ownDocSheet, tplForRole, openIntake, newIntake, vaultImportSheet, roleId, roleDef, saveSettings, plural, loadKit, overdueCount, VIEW_GROUP, VIEW_TITLES */
+// Powłoka Sheherezady: okładka → wybór roli (raz) → uczestnicy → grupa miesiąca (tylko pracownie) → kafelki → obszar roboczy.
+// Po wyborze roli aplikacja pokazuje tylko jej zadania; rolę zmienia się w Ustawieniach. Kafelki można ukrywać.
 
 const Shell = (() => {
-  const S = { mode: 'home', current: null, maximized: false, overdue: null };
+  // role – ekran wyboru roli; edit – ukrywanie kafelków; setup – pierwsze kroki po wyborze roli: 'people' | 'month' | null
+  const S = { mode: 'home', current: null, maximized: false, overdue: null, role: false, edit: false, setup: null, after: null };
 
-  // ─────────── zadania (kafelki) ───────────
-  const GROUPS = [
-    {
-      id: 'plans', title: 'Plany pracy grupy', icon: 'calendar', acc: ['#1d5fa8', '#4b8fd8', 'rgba(29, 95, 168, .07)', 'rgba(29, 95, 168, .26)'],
-      sub: 'Wybierasz okres i grupę – Sheherezada układa plan wyłącznie z zajęć Twojego profilu, z myślą o potrzebach uczestników.',
-      tiles: [
-        { id: 'plan-month', title: 'Plan miesięczny', icon: 'calendar', desc: 'Szczegółowy – dzień po dniu: godziny, zajęcia, cele, metody i praca indywidualna', role: true, run: () => go('plans').then(() => newPlanSheet({ type: 'month' })) },
-        { id: 'plan-year', title: 'Plan roczny', icon: 'route', desc: 'Ogólny – miesiąc po miesiącu: tematyka, wydarzenia, zajęcia sezonowe i cele', role: true, run: () => go('plans').then(() => newPlanSheet({ type: 'year' })) },
-        { id: 'plans', title: 'Moje plany', icon: 'list', desc: 'Lista planów – poprawki, podgląd, Word i PDF', run: () => go('plans') }
-      ]
-    },
-    {
-      id: 'periodic', title: 'Oceny okresowe', icon: 'half', acc: ['#0e7a5a', '#2bb083', 'rgba(14, 122, 90, .07)', 'rgba(14, 122, 90, .26)'],
-      sub: 'Dla każdego uczestnika – z ocen w dzienniku. Układ według wzorów ze Standardów funkcjonowania WTZ.',
-      tiles: [
-        { id: 'half', title: 'Ocena półroczna', icon: 'half', desc: 'Indywidualne efekty rehabilitacji – przy udziale uczestnika', role: true, run: () => go('assessments').then(() => newAssessSheet({ type: 'half' })) },
-        { id: 'year', title: 'Ocena roczna', icon: 'sun', desc: 'Okresowa ocena realizacji indywidualnego programu rehabilitacji', role: true, run: () => go('assessments').then(() => newAssessSheet({ type: 'year' })) },
-        { id: 'iprmod', title: 'Modyfikacja IPR', icon: 'compass', desc: 'Decyzje o celach i nowe cele w trzech działach programu', role: true, run: () => go('assessments').then(() => newAssessSheet({ type: 'iprmod' })) }
-      ]
-    },
-    {
-      id: 'complex', title: 'Ocena kompleksowa', icon: 'seal', acc: ['#b0761a', '#e2a93c', 'rgba(176, 118, 26, .08)', 'rgba(176, 118, 26, .28)'],
-      sub: 'Po 3 latach uczestnictwa (pierwsza po 3–6 miesiącach) – z udziałem psychologa, logopedy i pracowni.',
-      tiles: [
-        { id: 'complex', title: 'Ocena kompleksowa', icon: 'seal', desc: 'Samodzielność, relacje, gotowość do zatrudnienia i stanowisko rady programowej', run: () => go('assessments').then(() => newAssessSheet({ type: 'complex' })) },
-        { id: 'deadlines', title: 'Terminy ocen', icon: 'hourglass', desc: 'Kto czeka na ocenę półroczną, roczną albo kompleksową', badge: true, run: () => go('deadlines') },
-        { id: 'assessments', title: 'Wszystkie oceny', icon: 'books', desc: 'Oceny i modyfikacje IPR – poprawki, Word i PDF', run: () => go('assessments') }
-      ]
-    },
-    {
-      id: 'tpl', title: 'Wzory warsztatu', icon: 'scroll', acc: ['#a3172f', '#d9435b', 'rgba(163, 23, 47, .07)', 'rgba(163, 23, 47, .26)'],
-      sub: 'Dokumenty według wzorów stosowanych w warsztacie – treść podpowiada się z ocen i karty uczestnika.',
-      tiles: () => {
-        const r = roleDef();
-        const ids = roleId() === 'psycholog' ? ['psych-ocena', 'psych-ipr', 'psych-program']
-          : r && r.kind === 'workshop' ? ['plan-pracowni', 'plan-roczny-pracowni', 'kwestionariusz'] : ['diagnoza', 'kwestionariusz'];
-        const defs = state.info.templates || [];
-        return [
-          ...ids.map((id) => defs.find((d) => d.id === id)).filter(Boolean).map((d) => ({ id: 'tpl-' + d.id, title: d.title, icon: d.icon, desc: d.desc, run: () => go('templates').then(() => newTemplateSheet({ templateId: d.id })) })),
-          { id: 'own', title: 'Moje dokumenty', icon: 'scan', desc: 'Wybór szablonów i własne druki (Word, skan, zdjęcie)', run: () => go('kit') },
-          { id: 'templates', title: 'Biblioteka wzorów', icon: 'books', desc: roleId() === 'psycholog' ? 'Także diagnoza, kwestionariusz, sprawozdanie i roczne plany pracowni' : 'Także diagnoza, sprawozdanie, zbiór rocznych planów i wzory psychologa', run: () => go('templates') }
-        ];
-      }
-    }
-  ];
+  // ─────────── kafelki ───────────
+  // Kolory grup: biały napis ma na nich kontrast co najmniej 4,5:1.
+  const ACC = { people: ['#a3172f', '#b92540'], plans: ['#1d5fa8', '#2a70bd'], assess: ['#0b6b4f', '#107d5d'], ipr: ['#8a560c', '#9b6412'], docs: ['#6a3a86', '#7c4a99'], tools: ['#5f4a4a', '#705959'] };
+  // dokument z kafelka: najpierw pytanie „mam swój wzór czy od podstaw” (agent.js), potem okno tworzenia
+  const ask = (slot, title, view, open) => ({ ask: () => askSource({ slot, title, scratch: (opts) => openTask({ title, run: () => go(view).then(() => open(opts)) }) }) });
+  const tpl = (id, title, ic) => { const d = (state.info.templates || []).find((t) => t.id === id); return d && tplForRole(d) ? { id: 'tpl-' + id, title: title || d.title, icon: ic || d.icon, desc: d.desc, ...ask('tpl:' + id, title || d.title, 'templates', (o) => newTemplateSheet({ templateId: id, ...o })) } : null; };
+  const plan = (type, title, ic, desc) => ({ id: 'plan-' + type, title, icon: ic, desc, ...ask('plan-' + type, title, 'plans', (o) => newPlanSheet({ type, ...o })) });
+  const assess = (type, title, ic, desc) => ({ id: type, title, icon: ic, desc, ...ask(type, title, 'assessments', (o) => newAssessSheet({ type, ...o })) });
+  const view = (id, title, ic, desc, extra) => ({ id, title, icon: ic, desc, run: () => go(id), ...extra }); // id kafelka musi być niepowtarzalne (test)
 
-  const MORE = [
-    { id: 'participants', acc: '#a3172f', icon: 'people', label: 'Uczestnicy', hint: 'karty, orzeczenia, cele IPR', run: () => go('participants') },
-    { id: 'marks', acc: '#0e7a5a', icon: 'check', label: 'Dziennik ocen', hint: 'oceny umiejętności 0–4', run: () => go('marks') },
-    { id: 'intake', acc: '#1d5fa8', icon: 'upload', label: 'Dodaj z dokumentów', hint: 'Word, PDF, skany → karty', run: () => openIntake() },
-    { id: 'profile', acc: '#b0761a', icon: 'books', label: 'Profil i bank zajęć', hint: () => (roleDef() ? roleDef().label : 'obszary, zajęcia'), run: () => { state.wsId = roleId() || state.wsId; go('workshops'); } },
-    { id: 'ai', acc: '#c2410c', icon: 'sparkles', label: 'Centrum AI', hint: () => aiShort(), run: () => go('ai') },
-    { id: 'settings', acc: '#6a5050', icon: 'gear', label: 'Ustawienia', hint: 'warsztat, dokumenty, rada', run: () => go('settings') }
-  ];
+  // grupy według rodzaju pracy; każda rola dostaje tylko swoje wzory (tplForRole)
+  function groups() {
+    const own = (state.own || []).filter((t) => !t.replaces);
+    return [
+      { id: 'people', title: 'Uczestnicy', tiles: [
+        { id: 'intake', title: 'Dodaj uczestników', icon: 'upload', desc: 'Z dokumentów, skanów i zdjęć albo ręcznie', run: () => openIntake() },
+        hasMonthGroups() ? view('month', 'Grupa miesiąca', 'checkCircle', 'Kto ma u Ciebie zajęcia w danym miesiącu', { id: 'group' }) : null,
+        view('participants', 'Karty uczestników', 'people', 'Dane, orzeczenia i cele IPR')] },
+      { id: 'plans', title: 'Plany pracy', tiles: [
+        plan('week', 'Plan tygodniowy', 'list', 'Zajęcia dzień po dniu na jeden tydzień'),
+        plan('month', 'Plan miesięczny', 'calendar', 'Szczegółowy: godziny, zajęcia, cele i praca indywidualna'),
+        plan('year', 'Plan roczny', 'route', 'Miesiąc po miesiącu: tematyka, wydarzenia i cele'),
+        tpl('plan-pracowni', '', 'table'), tpl('plan-roczny-pracowni', '', 'home'), tpl('psych-program', 'Roczny program terapii', 'brain'),
+        view('plans', 'Moje plany', 'folder', 'Zapisane plany – poprawki, Word i PDF')] },
+      { id: 'assess', title: 'Oceny', tiles: [
+        view('marks', 'Dziennik ocen', 'check', 'Oceny umiejętności 0–4, z których powstają pozostałe'),
+        assess('month', 'Ocena miesięczna', 'moon', 'Postępy z jednego miesiąca'),
+        assess('half', 'Ocena półroczna', 'half', 'Indywidualne efekty rehabilitacji'),
+        assess('year', 'Ocena roczna', 'sun', 'Okresowa ocena realizacji IPR'),
+        assess('complex', 'Ocena kompleksowa', 'seal', 'Co 3 lata, z udziałem rady programowej'),
+        tpl('psych-ocena'), tpl('kwestionariusz', 'Kwestionariusz oceny', 'doc'),
+        view('deadlines', 'Terminy ocen', 'hourglass', 'Kto czeka na ocenę', { badge: true }),
+        view('assessments', 'Moje oceny', 'folder', 'Zapisane oceny – poprawki, Word i PDF')] },
+      { id: 'ipr', title: 'IPR i diagnoza', tiles: [
+        assess('iprmod', 'Modyfikacja IPR', 'compass', 'Decyzje o celach i nowe cele'),
+        tpl('psych-ipr', 'IPR psychologa'), tpl('diagnoza')] },
+      { id: 'docs', title: 'Komplet i wzory', tiles: [
+        view('prepare', 'Przygotuj komplet', 'wand', 'Wszystkie zaznaczone dokumenty dla całej grupy naraz'),
+        view('kit', 'Moje dokumenty', 'scroll', 'Które dokumenty robisz i z jakich szablonów'),
+        tpl('sprawozdanie', 'Sprawozdanie roczne', 'quill'),
+        view('templates', 'Biblioteka wzorów', 'books', 'Wszystkie wzory i własne szablony'),
+        ...own.map((t) => ({ id: 'own-' + t.id, title: t.name, icon: 'doc', desc: 'Dokument z Twojego szablonu', run: () => go('templates').then(() => ownDocSheet(t)) }))] },
+      { id: 'tools', title: 'Aplikacja', tiles: [
+        { id: 'profile', title: 'Mój bank zajęć', icon: 'palette', desc: 'Obszary, umiejętności i zajęcia, z których powstają plany', run: () => { state.wsId = roleId() || state.wsId; return go('workshops'); } },
+        view('cleanup', 'Usuwanie danych', 'trash', 'Kilka pozycji, cała grupa albo wszystko'),
+        view('ai', 'Centrum AI', 'sparkles', 'Opcjonalna pomoc w redakcji'),
+        view('settings', 'Ustawienia', 'gear', 'Warsztat, dokumenty, rola')] }
+    ].map((g) => ({ ...g, tiles: g.tiles.filter(Boolean) }));
+  }
+  const hiddenTiles = () => new Set(((state.settings.shell.tiles || {})[roleId()]) || []);
+  async function saveHidden(set) { await saveSettings({ shell: { tiles: { [roleId()]: [...set] } } }, true); renderHome(); }
 
   // ─────────── narzędzia ───────────
   const css = (el, vars) => { for (const [k, v] of Object.entries(vars)) el.style.setProperty(k, v); return el; };
@@ -91,7 +89,7 @@ const Shell = (() => {
         h('div', { class: 'cover-sub' }, 'baśniowa pomocniczka od dokumentów WTZ'),
         h('p', { class: 'cover-quote' }, '„Tysiąc i jedna noc? Wystarczy chwila – plany pracy, oceny i modyfikacje IPR opowiem za Ciebie.”'),
         h('button', { class: 'cover-go', onclick: hideCover }, '✦ Zaczynamy opowieść ✦'),
-        h('div', { class: 'cover-roles' }, roles().map((r) => h('span', { class: 'cover-role', title: roleLabel(r) }, ic(r.icon, 15), r.kind === 'specialist' ? r.label : r.label.split(' ')[0]))),
+        roleId() ? null : h('div', { class: 'cover-roles' }, roles().map((r) => h('span', { class: 'cover-role', title: roleLabel(r) }, ic(r.icon, 15), r.kind === 'specialist' ? r.label : r.label.split(' ')[0]))),
         h('div', { class: 'cover-note' }, ic('shield', 13), 'Dane uczestników zostają na tym komputerze.')),
       h('label', { class: 'cover-skip' }, h('input', { type: 'checkbox', onchange: (e) => saveSettings({ shell: { cover: !e.target.checked } }, true) }), 'Nie pokazuj okładki przy starcie'));
     c.hidden = false;
@@ -103,7 +101,7 @@ const Shell = (() => {
   function hideCover() {
     const c = document.getElementById('cover');
     c.classList.add('leaving');
-    setTimeout(() => { c.hidden = true; c.classList.remove('leaving'); document.body.classList.remove('cover-on'); if (!roleId()) pickRole(); }, 380);
+    setTimeout(() => { c.hidden = true; c.classList.remove('leaving'); document.body.classList.remove('cover-on'); }, 380);
   }
 
   // ─────────── pasek górny ───────────
@@ -116,14 +114,17 @@ const Shell = (() => {
     const aiCls = ai.provider === 'none' ? 'off' : 'on';
     const crumbs = work
       ? [h('span', { class: 'crumb dim' }, VIEW_GROUP[state.view] || 'Sheherezada'), ic('chevronR', 12), h('span', { class: 'crumb' }, VIEW_TITLES[state.view] || (S.current ? S.current.title : ''))]
-      : [h('span', { class: 'crumb dim' }, 'Wybierz zadanie')];
+      : [h('span', { class: 'crumb dim' }, choosing() ? 'Wybór roli' : 'Wybierz zadanie')];
     tb.replaceChildren(...[
-      h('div', { class: 'tb-brand', title: 'Kafelki', onclick: goHome }, h('span', { class: 'tb-emblem', html: Scene.emblem(28) }), h('span', { class: 'tb-name' }, 'Sheherezada')),
-      work ? h('button', { class: 'tb-home', onclick: goHome, title: 'Wróć do kafelków' }, ic('grid', 15), 'Kafelki') : null,
+      h('div', { class: 'tb-brand', title: 'Kafelki', onclick: () => { if (!S.setup) goHome(); } }, h('span', { class: 'tb-emblem', html: Scene.emblem(28) }), h('span', { class: 'tb-name' }, 'Sheherezada')),
+      work && !S.setup ? h('button', { class: 'tb-home', onclick: goHome, title: 'Wróć do kafelków' }, ic('grid', 15), 'Kafelki') : null,
       h('div', { class: 'tb-crumbs' }, crumbs),
       h('div', { class: 'tb-spacer' }),
-      h('button', { class: 'tb-role' + (r ? '' : ' empty'), title: 'Zmień rolę', onclick: () => pickRole() }, r ? css(h('span', { class: 'tb-role-ic', html: icon(r.icon, 14) }), { '--rc': r.color }) : ic('person', 14), r ? (r.kind === 'specialist' ? r.label : 'Pracownia: ' + r.label) : 'Wybierz rolę'),
-      h('button', { class: 'tb-ai ' + aiCls, title: 'Centrum AI', onclick: () => openTask({ group: 'Aplikacja', title: 'Centrum AI', run: () => go('ai') }) }, h('span', { class: 'dot' }), ai.provider === 'none' ? 'Bez AI' : `AI: ${aiShort()}`),
+      choosing() ? null : h('div', { class: 'tb-data' },
+        h('button', { id: 'tb-save', title: 'Zapisz wszystkie wprowadzone dane do jednego zaszyfrowanego pliku', onclick: () => vaultExportSheet() }, ic('save', 15), 'Zapisz'),
+        h('button', { id: 'tb-load', title: 'Odczytaj dane z pliku – wybierzesz, co i kogo wczytać', onclick: () => vaultImportSheet() }, ic('folder', 15), 'Odczytaj')),
+      r && work && S.setup ? h('div', { class: 'tb-role', title: 'Rolę zmienisz w Ustawieniach' }, css(h('span', { class: 'tb-role-ic', html: icon(r.icon, 14) }), { '--rc': r.color }), roleLabel(r)) : null,
+      choosing() ? null : h('button', { class: 'tb-ai ' + aiCls, title: 'Centrum AI', onclick: () => openTask({ group: 'Aplikacja', title: 'Centrum AI', run: () => go('ai') }) }, h('span', { class: 'dot' }), ai.provider === 'none' ? 'Bez AI' : `AI: ${aiShort()}`),
       h('div', { class: 'tb-win' },
         h('button', { class: 'wbtn', title: 'Minimalizuj', onclick: () => api.windowControl('minimize'), html: icon('min', 14) }),
         h('button', { class: 'wbtn', title: S.maximized ? 'Przywróć' : 'Maksymalizuj', onclick: async () => { S.maximized = await api.windowControl('maximize'); renderTopbar(); }, html: icon('max', 12) }),
@@ -131,64 +132,84 @@ const Shell = (() => {
     ].filter(Boolean));
   }
 
-  // ─────────── ekran kafelków ───────────
-  function tileEl(t, g, i) {
-    const badge = t.badge && S.overdue ? h('span', { class: 'tile-badge', title: 'Zaległe oceny' }, String(S.overdue)) : null;
-    return css(h('button', { class: 'tile', onclick: () => openTask({ group: g.title, title: t.title, needsRole: t.role, run: t.run }) },
-      h('span', { class: 'tile-ic', html: icon(t.icon, 22) }),
-      h('span', { class: 'tile-txt' }, h('b', null, t.title, badge), h('small', null, t.desc)),
-      h('span', { class: 'tile-go', html: icon('chevronR', 16) })), { '--d': (i * 60 + 140) + 'ms' });
-  }
-
-  function groupEl(g, gi) {
-    const [acc, acc2, tint, shadow] = g.acc;
-    return css(h('section', { class: 'group-col' },
-      h('div', { class: 'group-ic', html: icon(g.icon, 26) }),
-      h('h2', null, g.title),
-      h('p', { class: 'group-sub' }, g.sub),
-      h('div', { class: 'tiles' }, (typeof g.tiles === 'function' ? g.tiles() : g.tiles).map((t, i) => tileEl(t, g, gi * 3 + i)))), { '--acc': acc, '--acc2': acc2, '--tint': tint, '--shadow': shadow, '--d': (gi * 100) + 'ms' });
-  }
-
-  // trzy kroki: dokumenty → dane → komplet
-  function stepCards() {
-    const n = roleId() ? kitItems().length : 0; const own = roleId() ? kitItems().filter((c) => c.own).length : 0; const grp = roleId() ? groupOf(roleId()).length : state.participants.length;
-    const ready = n && grp;
-    const card = (no, id, title, text, status, ok, run, main) => h('button', { class: 'step-card' + (main ? ' main' : '') + (ok ? ' ok' : ''), 'data-step': id, onclick: () => openTask({ group: 'Zestaw', title, needsRole: true, run }) },
-      h('span', { class: 'step-no' }, ok && !main ? ic('check', 18, 2.4) : no), h('span', { class: 'step-txt' }, h('b', null, title), h('small', null, text), h('span', { class: 'step-st' }, status)), h('span', { class: 'tile-go', html: icon('chevronR', 18) }));
-    return h('section', { class: 'step-cards' },
-      card('1', 'kit', 'Moje dokumenty', 'Zaznacz, co Cię obowiązuje. Przyjmij szablon, zmień go albo wgraj swój.', !n ? 'zestaw jest pusty' : state.kit.chosen ? `${n} ${plural(n, 'dokument', 'dokumenty', 'dokumentów')}${own ? `, w tym ${own} ${plural(own, 'własny', 'własne', 'własnych')}` : ''}` : `propozycja: ${n} – sprawdź`, n && state.kit.chosen, () => go('kit')),
-      card('2', 'dane', 'Dane uczestników', 'Wrzuć orzeczenia, IPR i oceny – karty wypełnią się same.', grp ? `${grp} ${plural(grp, 'uczestnik', 'uczestników', 'uczestników')} w grupie` : 'brak uczestników', !!grp, () => (grp ? go('participants') : openIntake())),
-      card('3', 'komplet', 'Przygotuj komplet', 'Jedno kliknięcie: wszystkie dokumenty dla całej grupy.', ready ? 'można zaczynać' : 'najpierw kroki 1 i 2', false, () => go('prepare'), true));
-  }
-
-  function roleChips() {
+  // ─────────── wybór roli ───────────
+  const choosing = () => S.role || !roleId(); // S.role = zmiana roli na życzenie; bez roli ekran wyboru jest zawsze
+  function renderRole(el) {
     const cur = roleId();
-    return h('div', { class: 'role-chips' }, roles().map((r) => css(h('button', { class: 'role-chip' + (r.id === cur ? ' on' : ''), title: roleLabel(r), onclick: () => setRole(r.id) },
-      h('span', { class: 'rc-ic', html: icon(r.icon, 16) }), h('span', { class: 'rc-txt' }, r.kind === 'specialist' ? r.label : r.label)), { '--rc': r.color })));
+    el.replaceChildren(h('div', { class: 'home-wrap role-wrap' },
+      h('div', { class: 'role-head' }, h('h1', null, 'Kim jesteś w warsztacie?'), h('p', null, 'Wybierz swoją rolę. Zobaczysz tylko swoje zadania i dokumenty.')),
+      h('div', { class: 'role-tiles' }, roles().map((r) => css(h('button', { class: 'role-tile' + (r.id === cur ? ' on' : ''), 'data-role': r.id, title: r.desc || '', onclick: () => chooseRole(r.id) },
+        h('span', { class: 'role-tile-ic', html: icon(r.icon, 38) }), h('span', null, r.kind === 'specialist' ? null : h('small', null, 'Pracownia'), h('b', null, r.label))), { '--rc': r.color }))),
+      h('div', { class: 'role-foot' }, cur ? h('button', { class: 'btn lg', onclick: () => { S.role = false; S.after = null; showHome(); } }, 'Zostaw obecną rolę') : h('button', { class: 'btn plain', onclick: () => vaultImportSheet() }, ic('unlock', 14), 'Mam plik z danymi z innego komputera'))));
+  }
+
+  // Wybór roli: aplikacja się go trzyma. Dalej są pierwsze kroki: uczestnicy i (w pracowni) grupa miesiąca.
+  async function chooseRole(id) {
+    const same = id === roleId(); const after = S.after; S.after = null;
+    if (!same) { await setRole(id); state.intake = newIntake(); }
+    S.role = false;
+    if (after) return after();
+    if (same) return showHome();
+    S.setup = 'people';
+    openTask({ group: 'Dane', title: 'Dodaj uczestników', run: () => openIntake() });
+  }
+
+  // ─────────── pierwsze kroki ───────────
+  function setupBar() {
+    if (!S.setup || S.mode !== 'work') { document.body.classList.remove('setup'); return null; }
+    document.body.classList.add('setup');
+    const n = state.participants.length; const steps = [['role', 'Rola'], ['people', 'Uczestnicy'], ...(hasMonthGroups() ? [['month', 'Grupa miesiąca']] : [])]; const at = steps.findIndex(([k]) => k === S.setup);
+    const next = S.setup === 'month' ? null : h('button', { class: 'btn lg' + (n ? ' primary' : ''), id: 'setup-next', onclick: setupNext }, !n ? 'Dodam później' : hasMonthGroups() ? `Dalej: kto ma zajęcia ${inMonth(workMonth())}` : 'Przejdź do zadań', ic('chevronR', 14));
+    return h('div', { class: 'setup-bar' },
+      h('button', { class: 'btn', onclick: () => { if (S.setup === 'month') { S.setup = 'people'; openIntake(); } else { S.setup = null; pickRole(); } } }, ic('chevronL', 13), S.setup === 'month' ? 'Uczestnicy' : 'Zmień rolę'),
+      h('ol', { class: 'setup-steps' }, steps.map(([, label], i) => h('li', { class: i < at ? 'done' : i === at ? 'now' : '', 'aria-current': i === at ? 'step' : null }, h('i', null, i < at ? ic('check', 12, 2.6) : String(i + 1)), label))),
+      h('div', { class: 'tb-spacer' }), S.setup === 'people' && n ? h('span', { class: 'muted' }, `W kartotece: ${n} ${plural(n, 'osoba', 'osoby', 'osób')}`) : null, next);
+  }
+  async function setupNext() {
+    if (S.setup === 'people' && hasMonthGroups() && state.participants.length) { S.setup = 'month'; return go('month'); }
+    return setupDone();
+  }
+  // koniec pierwszych kroków; przycisk „Gotowe” na ekranie grupy miesiąca wraca do kafelków także później
+  function setupDone() { S.setup = null; document.body.classList.remove('setup'); return goHome(); }
+
+  // ─────────── ekran kafelków ───────────
+  function tileEl(t, g, hidden) {
+    const off = hidden.has(t.id); const badge = t.badge && S.overdue && !S.edit ? h('span', { class: 'tile-badge', title: 'Zaległe oceny' }, String(S.overdue)) : null;
+    const click = () => { if (!S.edit) return t.ask ? t.ask() : openTask({ group: g.title, title: t.title, run: t.run }); if (off) hidden.delete(t.id); else hidden.add(t.id); return saveHidden(hidden).then(() => { const el = document.querySelector(`[data-tile="${CSS.escape(t.id)}"]`); if (el) el.focus({ preventScroll: true }); }); };
+    return h('button', { class: 'tile' + (off ? ' off' : ''), 'data-tile': t.id, title: t.desc, 'aria-pressed': S.edit ? String(!off) : null, onclick: click },
+      h('span', { class: 'tile-ic', html: icon(t.icon, 26) }), h('b', null, t.title), badge, S.edit ? h('span', { class: 'tile-eye' }, ic(off ? 'plus' : 'check', 13, 2.6)) : null);
+  }
+  function groupEl(g, hidden) {
+    const tiles = S.edit ? g.tiles : g.tiles.filter((t) => !hidden.has(t.id));
+    if (!tiles.length) return null;
+    return css(h('section', { class: 'tile-group', 'data-group': g.id }, h('h2', null, g.title), h('div', { class: 'tiles' }, tiles.map((t) => tileEl(t, g, hidden)))), { '--acc': ACC[g.id][0], '--acc2': ACC[g.id][1] });
+  }
+
+  // kto jest w grupie: pracownia – wybrany miesiąc, psycholog i logopeda – wszyscy ich uczestnicy
+  function groupCard() {
+    const people = (n) => `${n} ${plural(n, 'osoba', 'osoby', 'osób')}`;
+    if (!state.participants.length) return h('div', { class: 'home-group' }, h('p', null, 'Nie masz jeszcze uczestników.'), h('button', { class: 'btn primary lg', id: 'home-people', onclick: () => openTask({ run: () => openIntake() }) }, ic('upload', 15), 'Dodaj uczestników'));
+    if (!hasMonthGroups()) return h('div', { class: 'home-group' }, h('p', null, h('b', null, people(groupOf(roleId()).length)), ' pod Twoją opieką'), h('button', { class: 'btn', onclick: () => openTask({ run: () => go('participants') }) }, 'Karty uczestników'));
+    const G = groupInfo(); const ok = G.source === 'chosen';
+    return h('div', { class: 'home-group' }, monthNav(renderHome), h('p', null, h('b', null, people(G.list.length)), ok ? ' pod Twoją opieką' : ' – propozycja'),
+      h('button', { class: 'btn' + (ok ? '' : ' primary'), id: 'home-month', onclick: () => openTask({ run: () => go('month') }) }, ok ? 'Zmień grupę' : 'Wybierz osoby'));
   }
 
   function renderHome() {
-    const el = document.getElementById('home');
-    const r = roleDef();
-    const hints = state.settings.shell.hints !== false;
-    const hint = !state.participants.length
-      ? 'Pierwszy raz? Wybierz rolę i przejdź trzy kroki po kolei.'
-      : !r ? 'Wybierz swoją rolę powyżej – plany, oceny i dziennik otworzą się od razu dla Twojego profilu.'
-        : 'Oceny powstają z dziennika ocen. Nie prowadzisz go na bieżąco? W ocenie kliknij „Oceń teraz” i zaznacz obecne poziomy umiejętności.';
+    const el = document.getElementById('home'); const r = roleDef();
+    if (choosing()) { renderRole(el); return; }
+    const hidden = hiddenTiles(); const G = groups(); const ids = G.flatMap((g) => g.tiles.map((t) => t.id)); const nHidden = ids.filter((id) => hidden.has(id)).length;
     el.replaceChildren(h('div', { class: 'home-wrap' },
       h('section', { class: 'sh-hero' },
-        state.info.coverPhoto ? h('div', { class: 'sh-hero-art photo', title: 'Sheherezada' }) : h('div', { class: 'sh-hero-art', html: Scene.cover({ viewBox: '150 90 700 560', align: 'xMidYMid slice', id: 'hero' }) }),
-        h('div', { class: 'sh-hero-txt' },
-          h('h1', null, 'Czyja dziś ', h('em', null, 'opowieść'), '?'),
-          h('p', null, r ? `Twoja rola: ${roleLabel(r)}. Trzy kroki i komplet gotowy.` : 'Wybierz swoją rolę – Sheherezada dopasuje profil, bank zajęć i grupę uczestników.'),
-          roleChips(),
-          )),
-      stepCards(),
-      h('details', { class: 'all-tasks', open: S.allTasks, ontoggle: (e) => { S.allTasks = e.target.open; } }, h('summary', null, ic('grid', 15), 'Wszystkie zadania – pojedyncze plany, oceny i wzory'), h('div', { class: 'groups' }, GROUPS.map(groupEl))),
-      h('div', { class: 'more' }, MORE.map((m) => css(h('button', { class: 'more-tile', onclick: () => openTask({ group: 'Dane i narzędzia', title: m.label, run: m.run }) },
-        h('span', { class: 'more-ic', html: icon(m.icon, 18) }),
-        h('span', { class: 'more-txt' }, h('b', null, m.label), h('small', null, typeof m.hint === 'function' ? m.hint() : m.hint))), { '--acc': m.acc }))),
-      hints ? h('div', { class: 'hint' }, ic('info', 15), h('span', null, hint)) : null));
+        state.info.coverPhoto ? h('div', { class: 'sh-hero-art photo' }) : h('div', { class: 'sh-hero-art', html: Scene.cover({ viewBox: '150 90 700 560', align: 'xMidYMid slice', id: 'hero' }) }),
+        h('div', { class: 'sh-hero-txt' }, h('h1', null, 'Co dziś przygotować?'), h('p', null, roleLabel(r))),
+        groupCard()),
+      h('div', { class: 'tiles-bar' + (S.edit ? ' edit' : '') },
+        S.edit ? [h('span', null, 'Kliknij kafelek, żeby go ukryć albo pokazać.'), h('div', { class: 'tb-spacer' }), nHidden ? h('button', { class: 'btn', id: 'tiles-all', onclick: () => saveHidden(new Set()) }, 'Pokaż wszystkie') : null, h('button', { class: 'btn primary', id: 'tiles-done', onclick: () => { S.edit = false; renderHome(); } }, 'Gotowe')]
+          : [h('div', { class: 'tb-spacer' }), h('button', { class: 'btn plain', id: 'tiles-edit', onclick: () => { S.edit = true; renderHome(); } }, ic('grid', 14), nHidden ? `Dostosuj kafelki (ukryte: ${nHidden})` : 'Dostosuj kafelki')]),
+      nHidden === ids.length && !S.edit ? h('p', { class: 'hint' }, 'Wszystkie kafelki są ukryte. Kliknij „Dostosuj kafelki”, żeby je przywrócić.') : null,
+      h('div', { class: 'groups' }, G.map((g) => groupEl(g, hidden))),
+      state.settings.shell.hints !== false && !S.edit ? h('div', { class: 'hint' }, ic('info', 15), h('span', null, 'Oceny powstają z dziennika ocen. Nie prowadzisz go na bieżąco? W ocenie kliknij „Oceń teraz” i zaznacz obecne poziomy umiejętności.')) : null));
   }
 
   async function refreshOverdue() {
@@ -196,14 +217,14 @@ const Shell = (() => {
       const rows = await api.deadlines();
       state.deadlines = rows;
       S.overdue = overdueCount() || null;
-      if (S.mode === 'home') renderHome();
+      if (S.mode === 'home' && !S.edit) renderHome();
     } catch (_) { /* bez licznika */ }
   }
 
   // ─────────── nawigacja ───────────
   function showHome() {
-    S.mode = 'home'; S.current = null;
-    document.body.classList.remove('mode-work'); document.body.classList.add('mode-home');
+    S.mode = 'home'; S.current = null; S.edit = false;
+    document.body.classList.remove('mode-work', 'setup'); document.body.classList.add('mode-home');
     renderTopbar(); renderHome();
     document.getElementById('home').scrollTop = 0;
   }
@@ -215,7 +236,7 @@ const Shell = (() => {
   }
 
   function openTask(task) {
-    if (task.needsRole && !roleId()) return pickRole(() => openTask(task));
+    if (!roleId()) return pickRole(() => openTask(task));
     S.current = task; S.mode = 'work';
     document.body.classList.remove('mode-home'); document.body.classList.add('mode-work');
     renderTopbar();
@@ -231,30 +252,18 @@ const Shell = (() => {
     try { await flushAll(); } catch (e) { errToast(e); }
     await saveSettings(patch, true);
     try { await reloadData(); } catch (e) { errToast(e); }
-    state.prep = null;
+    S.role = false; Object.assign(state, { prep: null, plan: null, assess: null, peopleFilter: '' });
     if (['ownDoc', 'ownEdit', 'ownNew'].includes(state.view)) state.view = 'templates';
     if (state.view === 'plan' || state.view === 'assess' || state.view === 'iprmod' || state.view === 'tpl') state.view = { plan: 'plans', tpl: 'templates' }[state.view] || 'assessments';
     state.marks.workshopId = id || state.marks.workshopId;
     state.planFilter = ''; state.wsId = id || state.wsId;
-    if (r) toast(`Rola: ${roleLabel(r)}`, 'success', 1800);
     renderTopbar(); renderSidebar();
     if (S.mode === 'home') renderHome(); else render();
     refreshOverdue();
   }
 
-  function pickRole(after) {
-    const cur = roleId();
-    const s = sheet({
-      title: 'Kim jesteś w warsztacie?',
-      subtitle: 'Rola ustawia Twój profil: bank zajęć do planów, obszary ocen i grupę uczestników. Zmienisz ją w każdej chwili.',
-      wide: true,
-      body: h('div', { class: 'role-grid' }, roles().map((r) => css(h('button', { class: 'role-card' + (r.id === cur ? ' on' : ''), onclick: async () => { s.close(); await setRole(r.id); if (after) after(); } },
-        h('span', { class: 'role-card-ic', html: icon(r.icon, 26) }),
-        h('b', null, roleLabel(r)),
-        h('small', null, r.desc || '')), { '--rc': r.color }))),
-      actions: [{ label: cur ? 'Zamknij' : 'Później' }]
-    });
-  }
+  // ekran wyboru roli (przy pierwszym uruchomieniu i z Ustawień); after – dokąd wrócić po wyborze
+  function pickRole(after) { S.role = true; S.setup = null; S.after = typeof after === 'function' ? after : null; showHome(); }
 
   function init() {
     api.on('window:state', (st) => { S.maximized = st.maximized; renderTopbar(); });
@@ -262,9 +271,8 @@ const Shell = (() => {
     showHome();
     refreshOverdue();
     if (state.settings.shell.cover !== false) showCover();
-    else if (!roleId()) pickRole();
   }
 
-  return { init, renderTopbar, renderHome, pickRole, setRole, goHome, openTask, showCover, showHome, GROUPS };
+  return { init, renderTopbar, renderHome, pickRole, chooseRole, setRole, setupBar, setupDone, inSetup: () => !!S.setup, roleLabel, goHome, openTask, showCover, showHome, groups };
 })();
 window.Shell = Shell;

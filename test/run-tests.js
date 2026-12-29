@@ -934,6 +934,8 @@ esac`);
   });
 
   await require('./own-tests')(t);
+  await require('./group-tests')(t);
+  await require('./transfer-tests')(t);
 
   console.log(`\n${passed} testów zakończonych powodzeniem. Próbki DOCX: ${store.dir}`);
 })();

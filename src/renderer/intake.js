@@ -1,5 +1,5 @@
 'use strict';
-/* global UI, icon, api, state, render, go, field, errToast, fullName, fmtDate, plural, realWorkshops, roleId, reloadData, OCR, Layout, codesToggles, openDocs, wsById */
+/* global UI, icon, api, state, render, go, field, errToast, fullName, fmtDate, plural, realWorkshops, roleId, myWsId, allDocs, Bulk, editParticipant, reloadData, OCR, Layout, codesToggles, openDocs, wsById */
 // Dodawanie uczestników z dotychczasowych dokumentów: wrzucasz wiele plików naraz (Word, LibreOffice, PDF, skany,
 // zdjęcia, listy z Excela), aplikacja odczytuje imię i nazwisko, datę urodzenia, rodzaj i stopień niepełnosprawności,
 // łączy pliki tej samej osoby i pokazuje jedną tabelę do sprawdzenia. Wszystko na tym komputerze, bez AI.
@@ -37,7 +37,7 @@ function pickFiles(onFiles, attrs = {}) {
   document.body.append(inp); inp.click();
 }
 
-const newIntake = () => ({ files: [], rows: null, running: false, workshopId: realWorkshops().some((w) => w.id === roleId()) ? roleId() : '' });
+const newIntake = () => ({ files: [], rows: null, running: false, workshopId: myWsId() });
 function openIntake() { if (!state.intake) state.intake = newIntake(); return go('intake'); }
 
 let intakeSeq = 0;
@@ -105,6 +105,7 @@ function viewIntake() {
   const { h, iconEl, select, spinner } = UI;
   const S = state.intake || (state.intake = newIntake());
   const add = (fs) => intakeAdd(fs);
+  const many = allDocs(); // pracownię wybiera tylko widok kierownika; terapeuta dodaje osoby do swojej
   const empty = !S.files.length;
   const dz = dropArea(h('div', { class: 'dropzone' + (empty ? '' : ' slim'), onclick: () => pickFiles(add) },
     empty ? h('div', { class: 'dz-ic', html: icon('upload', 30) }) : null,
@@ -114,7 +115,11 @@ function viewIntake() {
       h('button', { class: 'btn primary', onclick: (e) => { e.stopPropagation(); pickFiles(add); } }, iconEl('upload', 15), 'Wybierz pliki'),
       h('button', { class: 'btn', onclick: (e) => { e.stopPropagation(); pickFiles(add, { webkitdirectory: true }); } }, iconEl('folder', 15), 'Wybierz folder'))), add);
 
+  // pliki na liście można usuwać po kilka (zaznaczone) – nic z nich nie jest jeszcze zapisane
+  const fids = S.files.filter((x) => x.status !== 'work').map((x) => String(x.id));
+  const dropFiles = async (ids) => { S.files = S.files.filter((x) => !ids.includes(String(x.id)) || x.status === 'work'); Bulk.clear('intake'); if (S.running) { intakeDraw(); return; } if (!S.files.length) { S.rows = null; intakeDraw(); return; } await intakeGroup(S); };
   const stat = (x, i) => h('div', { class: 'in-file st-' + x.status, title: x.msg || x.name },
+    x.status === 'work' ? null : Bulk.box('intake', String(x.id), fids, x.name, intakeDraw),
     h('span', { class: 'in-ic' }, x.status === 'work' ? spinner(14) : iconEl(x.status === 'ok' ? 'checkCircle' : x.status === 'wait' ? 'clock' : x.status === 'empty' ? 'info' : 'warn', 15)),
     h('span', { class: 'in-name' }, x.name, x.msg ? h('small', null, x.msg) : x.kind ? h('small', null, `${KIND_LABEL[x.kind] || x.kind}${x.type && x.type !== 'inny' ? ' · ' + { orzeczenie: 'orzeczenie', ocena: 'arkusz ocen', ipr: 'IPR' }[x.type] : ''}`) : x.status === 'work' ? h('span', { class: 'progress' }, h('span', { 'data-bar': x.id, style: { width: `${Math.round((x.progress || 0) * 100)}%` } })) : null),
     h('button', { class: 'icon-btn', title: 'Usuń z listy', disabled: x.status === 'work', onclick: async () => { S.files.splice(i, 1); if (S.running) { intakeDraw(); return; } await intakeGroup(S); }, html: icon('x', 12) }));
@@ -136,28 +141,31 @@ function viewIntake() {
       h('td', null, inp('birthDate', 'birthDate', { type: 'date' })),
       h('td', null, cell('degree', select([{ value: '', label: '— stopień —' }, { value: 'lekki', label: 'lekki' }, { value: 'umiarkowany', label: 'umiarkowany' }, { value: 'znaczny', label: 'znaczny' }], V.degree, (v) => { V.degree = v; touch('degree'); intakeDraw(); }))),
       h('td', null, cell('kind', h('button', { class: 'input in-kind', onclick: () => intakeKindSheet(r, touch) }, V.codes.length ? V.codes.join(', ') : V.desc ? V.desc : '— rodzaj —'))),
-      h('td', null, select(ws, V.workshopId || S.workshopId, (v) => { V.workshopId = v; })),
+      !many ? null : h('td', null, select(ws, V.workshopId || S.workshopId, (v) => { V.workshopId = v; })),
       h('td', { class: 'in-src' }, ex ? h('span', { class: 'chip blue', title: 'Ta osoba jest już w kartotece – puste pola zostaną uzupełnione, a dokumenty dołączone' }, 'w kartotece') : h('span', { class: 'chip green' }, 'nowa'),
         h('button', { class: 'btn plain sm', onclick: () => intakeDetails(S, r) }, iconEl('eye', 13), `${r.files.length} ${plural(r.files.length, 'plik', 'pliki', 'plików')}`))),
-    notes.length ? h('tr', { class: 'in-note' }, h('td', null), h('td', { colspan: 7 }, iconEl('warn', 12), ' ', [...new Set(notes)].join(' · '))) : null];
+    notes.length ? h('tr', { class: 'in-note' }, h('td', null), h('td', { colspan: many ? 7 : 6 }, iconEl('warn', 12), ' ', [...new Set(notes)].join(' · '))) : null];
   };
   const table = rows.length ? h('div', { class: 'card', style: { overflow: 'auto', marginTop: '14px' } }, h('table', { class: 'tbl intake' },
-    h('thead', null, h('tr', null, h('th', null, h('input', { type: 'checkbox', checked: chosen.length === rows.length, onchange: (e) => { rows.forEach((r) => { r.on = e.target.checked && !!(r.v.firstName && r.v.lastName); }); intakeDraw(); } })), ['Imię', 'Nazwisko', 'Data urodzenia', 'Stopień', 'Rodzaj niepełnosprawności', 'Pracownia', 'Źródło'].map((t) => h('th', null, t)))),
+    h('thead', null, h('tr', null, h('th', null, h('input', { type: 'checkbox', checked: chosen.length === rows.length, onchange: (e) => { rows.forEach((r) => { r.on = e.target.checked && !!(r.v.firstName && r.v.lastName); }); intakeDraw(); } })), ['Imię', 'Nazwisko', 'Data urodzenia', 'Stopień', 'Rodzaj niepełnosprawności', many && 'Pracownia', 'Źródło'].filter(Boolean).map((t) => h('th', null, t)))),
     h('tbody', null, rows.map(rowEl)))) : null;
   const done = S.files.filter((x) => !['wait', 'work'].includes(x.status)).length;
 
   return h('div', null,
     h('div', { class: 'toolbar' }, h('h1', null, 'Dodaj uczestników z dokumentów'), h('div', { class: 'spacer' }),
+      h('button', { class: 'btn', onclick: () => editParticipant(null) }, iconEl('plus', 14), 'Dodaj ręcznie'),
       h('button', { class: 'btn', title: 'Pełny odczyt jednego dokumentu: poziomy umiejętności, cele IPR, analiza AI', onclick: () => openDocs('') }, iconEl('scan', 14), 'Jeden dokument – szczegółowo'),
       S.files.length ? h('button', { class: 'btn', disabled: S.running, onclick: () => { state.intake = newIntake(); render(); } }, 'Wyczyść') : null),
     h('div', { class: 'page' },
       dz,
+      fids.length > 1 ? h('label', { class: 'in-all' }, Bulk.allBox('intake', fids, intakeDraw), 'Zaznacz wszystkie pliki') : null,
       S.files.length ? h('div', { class: 'in-files' }, S.files.map(stat)) : null,
+      Bulk.bar('intake', fids, dropFiles, { inline: true, after: intakeDraw, verb: 'Zdejmij z listy' }),
       S.running ? h('p', { class: 'muted small' }, `Odczytano ${done} z ${S.files.length}. Rozpoznawanie skanów trwa kilka sekund na stronę; pliki nie opuszczają tego komputera.`) : null,
       table,
       rows.length ? h('p', { class: 'muted small in-legend' }, h('i', { class: 'low' }), 'sprawdź – odczyt niepewny (najedź, żeby zobaczyć fragment dokumentu)', h('i', { class: 'miss' }), 'nie znaleziono w dokumencie') : null,
       rows.length ? h('div', { class: 'action-bar' },
-        field('Nowych uczestników bez wybranej pracowni przypisz do', select([{ value: '', label: '— bez przypisania —' }, ...realWorkshops().map((w) => ({ value: w.id, label: w.name }))], S.workshopId, (v) => { S.workshopId = v; intakeDraw(); }), { flex: 1, margin: 0 }),
+        !many ? h('div', { class: 'muted small', style: { flex: 1 } }, 'Powstaną karty uczestników, a dokumenty dołączą się do nich.') : field('Nowych uczestników bez wybranej pracowni przypisz do', select([{ value: '', label: '— bez przypisania —' }, ...realWorkshops().map((w) => ({ value: w.id, label: w.name }))], S.workshopId, (v) => { S.workshopId = v; intakeDraw(); }), { flex: 1, margin: 0 }),
         h('button', { class: 'btn primary lg', id: 'intake-save', disabled: S.running || !chosen.length, onclick: (e) => UI.busy(e.currentTarget, () => intakeSave(S), 'Zapisuję…') }, iconEl('check', 16), `Zapisz ${chosen.length} ${plural(chosen.length, 'osobę', 'osoby', 'osób')} w kartotece`)) : null,
       empty ? h('div', { class: 'grid grid-3', style: { marginTop: '18px' } },
         intakeStep('1', 'upload', 'Wrzuć pliki', 'Orzeczenia, IPR, oceny, opinie, wykazy – takie, jakie masz. Kilka dokumentów jednej osoby połączy się w jeden wiersz.'),
@@ -196,6 +204,6 @@ async function intakeSave(S) {
     S.files.forEach((x) => { if (!x.list && x.people.length) docs[x.id] = { type: x.type, name: x.name, text: x.text, scans: x.scans }; });
     const r = await api.intakeSave({ docs, rows: rows.map((q) => ({ existingId: q.existingId || null, overwrite: q.overwrite, pesel: q.pesel, address: q.address, disability: q.disability, files: q.files, firstName: q.v.firstName.trim(), lastName: q.v.lastName.trim(), gender: q.touched && q.touched.name && !q.pesel ? (/a$/i.test(q.v.firstName.trim()) && !/^(kuba|barnaba|kosma)$/i.test(q.v.firstName.trim()) ? 'k' : 'm') : q.gender, birthDate: q.v.birthDate, degree: q.v.degree, codes: q.v.codes, desc: q.v.desc, workshopId: q.v.workshopId || S.workshopId })) });
     UI.toast(`Dodano: ${r.added}, uzupełniono: ${r.updated}`, 'success', 5000);
-    state.intake = null; await reloadData(); go('participants');
+    state.intake = null; await reloadData(); go(window.Shell.inSetup() ? 'intake' : 'participants');
   } catch (e) { errToast(e); }
 }

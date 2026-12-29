@@ -847,3 +847,64 @@ html[data-theme="dark"] .in-note td { color: var(--orange); }
 .pr-go { color: var(--text-3); display: inline-flex; }
 .prep-bar { display: flex; align-items: center; gap: 12px; padding: 8px 28px; background: var(--accent-soft); font-size: 13px; }
 @media (max-width: 1180px) { .prep-grid { grid-template-columns: 1fr; } .kit-row { flex-wrap: wrap; } .kit-acts { margin-left: 32px; } }
+
+/* ─────────── zaznaczanie i usuwanie wielu pozycji ─────────── */
+.bulk-box { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; flex-shrink: 0; }
+.tbl.list .bulk-c { width: 40px; padding: 0; }
+.bulk-c label { display: flex; align-items: center; justify-content: center; min-height: 38px; cursor: pointer; }
+.bulk-bar { position: sticky; bottom: 14px; z-index: 8; display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 11px 16px; border-radius: 12px; background: var(--card); border: 1px solid var(--sep-strong); box-shadow: var(--shadow-lg); }
+.bulk-bar.inline { position: static; box-shadow: none; padding: 8px 12px; margin-top: 10px; }
+.bulk-bar .spacer { flex: 1; }
+.in-all { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; cursor: pointer; }
+.del-list { margin: 0 0 12px; padding: 0; list-style: none; font-size: 14px; line-height: 1.75; }
+.del-sheet p { margin: 0 0 10px; }
+.clean-page { max-width: 900px; }
+.clean-all { display: flex; align-items: center; gap: 14px; padding: 15px 18px; margin-bottom: 16px; cursor: pointer; }
+.clean-all b, .clean-all small { display: block; } .clean-all b { font-size: 15px; } .clean-all small { color: var(--text-2); font-size: 12.5px; margin-top: 2px; }
+.clean-cat { margin-bottom: 10px; overflow: hidden; }
+.clean-head { display: flex; align-items: stretch; }
+.clean-head > label { display: flex; align-items: center; padding: 0 6px 0 18px; cursor: pointer; }
+.clean-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 11px 16px 11px 8px; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.clean-open:hover { background: var(--bg-2); }
+.clean-open .kit-txt { flex: 1; }
+.clean-chev { display: inline-flex; color: var(--text-3); transition: transform .15s; } .clean-chev.on { transform: rotate(90deg); }
+.clean-rows { max-height: 330px; overflow-y: auto; border-top: 1px solid var(--sep); }
+.clean-row { display: flex; align-items: center; gap: 14px; padding: 8px 18px; border-bottom: 1px solid var(--sep); font-size: 13.5px; cursor: pointer; }
+.clean-row:last-child { border-bottom: 0; } .clean-row:hover { background: var(--bg-2); }
+.clean-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .clean-row small { color: var(--text-2); }
+
+/* ─────────── grupa miesiąca ─────────── */
+.month-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.month-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.month-card { display: flex; align-items: center; gap: 13px; padding: 13px 15px; border-radius: 12px; background: var(--card); border: 1px solid var(--sep-strong); cursor: pointer; }
+.month-card:hover { border-color: var(--accent); }
+.month-card.on { border-color: var(--accent); background: var(--accent-soft); }
+.month-card input { width: 19px; height: 19px; margin: 0; accent-color: var(--accent); flex-shrink: 0; }
+.role-set { display: flex; align-items: center; gap: 12px; }
+
+/* ─────────── mój wzór czy od podstaw, agent AI ─────────── */
+.source-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 4px 0 14px; }
+.source-card { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; padding: 20px; border-radius: 16px; border: 1.5px solid var(--sep-strong); background: var(--card); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.source-card:hover { border-color: var(--accent); background: var(--accent-soft); }
+.source-card:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.source-ic { width: 52px; height: 52px; border-radius: 14px; display: inline-flex; align-items: center; justify-content: center; background: var(--accent); color: #fff; margin-bottom: 4px; }
+.source-card b { font-size: 17px; } .source-card > span:last-child { font-size: 13.5px; line-height: 1.45; color: var(--text-2); }
+.source-keep { font-size: 13px; }
+.agent-line { display: flex; align-items: flex-start; gap: 10px; padding: 11px 14px; margin: 10px 0; border-radius: 12px; background: var(--bg-2); font-size: 13px; line-height: 1.45; }
+.agent-line input { margin: 2px 0 0; width: 16px; height: 16px; accent-color: var(--accent); flex-shrink: 0; }
+.agent-line.off { color: var(--text-2); align-items: center; }
+.agent-busy { display: flex; gap: 16px; align-items: flex-start; } .agent-busy p { margin: 0 0 6px; }
+.agent-item { display: flex; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--sep); cursor: pointer; } .agent-item > div { flex: 1; min-width: 0; }
+.agent-item input { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent); flex-shrink: 0; }
+.agent-item .pre { white-space: pre-line; margin-top: 5px; }
+.own-review { max-height: 380px; overflow: auto; white-space: pre-wrap; padding: 12px; border-radius: 10px; background: var(--bg-2); }
+.own-keep { font-size: 12.5px; align-items: flex-start; }
+
+/* ─────────── wybór danych z pliku ─────────── */
+.pick-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; } .pick-grid h3 { margin: 0 0 8px; font-size: 14px; } .pick-grid section.off .pick-people { opacity: .5; }
+.sheet.wide.pick-sheet { width: min(980px, 94vw); max-width: none; }
+.pick-cat { display: flex; align-items: center; gap: 11px; padding: 8px 10px; margin-bottom: 5px; border-radius: 10px; border: 1px solid var(--sep); cursor: pointer; }
+.pick-cat.on { border-color: var(--accent); background: var(--accent-soft); }
+.pick-cat input { width: 16px; height: 16px; accent-color: var(--accent); flex-shrink: 0; } .pick-cat .kit-txt b { font-size: 13.3px; } .pick-cat .kit-txt small { font-size: 12px; }
+.pick-people { max-height: 340px; overflow-y: auto; border: 1px solid var(--sep); border-radius: 10px; padding: 2px 12px; margin-bottom: 8px; }
+.pick-person { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--sep); } .pick-person:last-child { border-bottom: 0; } .pick-person .check { flex: 1; min-width: 0; cursor: pointer; } .pick-person select { max-width: 200px; }

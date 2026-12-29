@@ -42,6 +42,7 @@ window.ICONS = {
   chevronL: '<path d="M14.5 5.5 8 12l6.5 6.5"/>',
   chevronR: '<path d="M9.5 5.5 16 12l-6.5 6.5"/>',
   upload: '<path d="M12 15.5V4M7.5 8.5 12 4l4.5 4.5"/><path d="M4.5 14v4.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V14"/>',
+  save: '<path d="M5 4h11l3.500 3.500V18a2 2 0 0 1-2 2H6.500a2 2 0 0 1-2-2V4.500z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   trash: '<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/>',
   refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4.2h-4.2"/>',
