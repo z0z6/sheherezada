@@ -55,7 +55,7 @@ async function fillFields(provider, { title, scope, fields, facts, person, refNa
   if (!fields.length) throw new Error('W tym dokumencie nie ma już pustych ani automatycznych pól do wypełnienia.');
   const an = anonymizer(person, refName); const H = (x) => an.hide(String(x || ''));
   const known = facts.filter((f) => String(f.text || '').trim());
-  const list = fields.map((f, n) => ({ nr: n + 1, nazwa: H(f.label), ...(f.hint ? { wskazowka: H(f.hint) } : {}), rodzaj: { text: 'krótka wartość', long: 'opis', table: 'tabela' }[f.type], ...(f.cols ? { kolumny: f.cols } : {}), ...(f.current ? { obecna_tresc: H(f.current) } : {}), ...(f.previous ? { poprzedni_dokument: H(f.previous) } : {}) }));
+  const list = fields.map((f, n) => ({ nr: n + 1, nazwa: H(f.label), ...(f.hint ? { wskazowka: H(f.hint) } : {}), ...(f.form ? { forma: f.form } : {}), rodzaj: { text: 'krótka wartość', long: 'opis', table: 'tabela' }[f.type], ...(f.cols ? { kolumny: f.cols } : {}), ...(f.current ? { obecna_tresc: H(f.current) } : {}), ...(f.previous ? { poprzedni_dokument: H(f.previous) } : {}) }));
   const prompt = `Wypełnij dokument warsztatu terapii zajęciowej: „${H(title)}” (${scope === 'group' ? 'dokument grupy' : 'dokument uczestnika'}).
 ${person && person.firstName ? `Rodzaj gramatyczny opisywanej osoby: ${person.gender === 'k' ? 'żeński (kobieta)' : 'męski (mężczyzna)'}.\n` : ''}${own ? 'To druk używany w tym warsztacie – trzymaj się nazw pól, ich przeznaczenia i formy z poprzedniego dokumentu.\n' : ''}
 Fakty – jedyne źródło treści:
@@ -69,6 +69,7 @@ Zasady:
 - Gdy fakty nie dają podstaw do wypełnienia pola (np. telefon, kwota, nazwisko, data), zwróć pusty "tekst". Nie zgaduj.
 - Obecną treść popraw stylistycznie i dopasuj do pola, nie zmieniając jej sensu.
 - Opis: 2–6 zdań albo punkty w osobnych liniach, bez powtarzania tej samej treści w kilku polach. Krótka wartość: kilka słów.
+- Gdy pole ma „forma”, trzymaj się jej: tekst ma zająć w druku podobne miejsce co we wzorze, z taką samą liczbą akapitów albo w punktach. Nie dodawaj nagłówków ani formatowania.
 
 Zwróć WYŁĄCZNIE obiekt JSON w bloku \`\`\`json o strukturze (dla tabeli "wiersze" zamiast "tekst"):
 { "pola": [ { "nr": 1, "tekst": "…" }, { "nr": 2, "wiersze": [["…", "…"]] } ] }`;

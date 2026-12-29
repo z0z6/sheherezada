@@ -4,6 +4,8 @@
 //     wartości po etykietach, opisy pod nagłówkami, tabele. Drugi egzemplarz tego samego druku pokazuje dokładnie, co się zmienia.
 //  2) apply()  – wstawia znaczniki {{f1}} w plik Worda; układ, czcionki, logo i tabele zostają bez zmian,
 //  3) fill()   – wypełnia szablon danymi uczestnika, ustawieniami i ocenami z dziennika.
+// Wypełniony dokument ma wyglądać jak wzór: tyle samo wierszy w tabelach (każdy ze swoim formatem), ten sam zapis dat
+// i wielkich liter, te same punktory i odstępy między akapitami. Pole pamięta tylko formę (df, up, item, gap, shape), nigdy treść.
 // Szablon nie przechowuje danych osoby, z której dokumentu powstał: jej dane stają się polami, a leaks() sprawdza resztę.
 const DOCX = require('./docx');
 const XML = require('./xml');
@@ -11,6 +13,7 @@ const DOC = require('./documents');
 const PEOPLE = require('./people');
 const X = require('./text');
 const AS = require('./assessment');
+const CONTENT = require('./own-content');
 
 const plain = PEOPLE.plain;
 const squash = (s) => plain(s).replace(/[^a-z0-9]+/g, ' ').trim();
@@ -55,6 +58,13 @@ const SOURCES = [
   { id: 'marks.areas', group: 'Z dziennika ocen', label: 'Opis funkcjonowania (z ocen)', get: areaTexts },
   { id: 'marks.summary', group: 'Z dziennika ocen', label: 'Podsumowanie (z ocen)', get: (c) => (marksDoc(c) || {}).summary },
   { id: 'marks.recommendations', group: 'Z dziennika ocen', label: 'Wnioski i zalecenia (z ocen)', get: (c) => (marksDoc(c) || {}).recommendations },
+  { id: 'marks.strong', group: 'Z dziennika ocen', label: 'Mocne strony (z ocen)', get: (c) => CONTENT.skillList(c, true) },
+  { id: 'marks.weak', group: 'Z dziennika ocen', label: 'Wymaga wsparcia (z ocen)', get: (c) => CONTENT.skillList(c, false) },
+  { id: 'plan.goals', group: 'Z planu i banku zajęć', label: 'Cele pracy grupy', get: (c) => CONTENT.planText(c, 'goals') },
+  { id: 'plan.topics', group: 'Z planu i banku zajęć', label: 'Tematy zajęć', get: (c) => CONTENT.planText(c, 'topics') },
+  { id: 'plan.methods', group: 'Z planu i banku zajęć', label: 'Metody i formy pracy', get: (c) => CONTENT.planText(c, 'methods') },
+  { id: 'plan.materials', group: 'Z planu i banku zajęć', label: 'Materiały i pomoce', get: (c) => CONTENT.planText(c, 'materials') },
+  { id: 'plan.effects', group: 'Z planu i banku zajęć', label: 'Przewidywane efekty', get: (c) => CONTENT.planText(c, 'effects') },
   { id: 'doc.date', group: 'Dokument', label: 'Data dokumentu', get: (c) => X.fmtDate(c.doc.date, false) },
   { id: 'doc.from', group: 'Dokument', label: 'Okres od', get: (c) => X.fmtDate(c.doc.from, false) },
   { id: 'doc.to', group: 'Dokument', label: 'Okres do', get: (c) => X.fmtDate(c.doc.to, false) },
@@ -78,10 +88,17 @@ const LABEL_SOURCE = [
   [/(nr|numer|znak) orzeczenia/, 'person.disNumber'], [/data wydania orzeczenia/, 'person.disIssued'], [/(waznosc|wazne|termin waznosci)( orzeczenia| do)?/, 'person.disValid'],
   [/^(nazwa )?pracowni[ai]?$/, 'person.workshop'], [/data (przyjecia|rozpoczecia|wstapienia)|uczestnik od/, 'person.admission'],
   [/^(\w+ )?cel(e|ow)?( \w+)? (ipr|programu|rehabilitacji|terapii|indywidualn\w+)|cele (szczegolowe|glowne)/, 'person.goals'], [/dostosowani/, 'person.adaptations'],
+  [/(mocne|silne) strony|^zasoby/, 'marks.strong'], [/slabe strony|trudnosci|deficyt|(wymaga\w*|obszary) (wsparcia|do pracy|do rozwoju)/, 'marks.weak'],
   [/(opis|poziom|ocena|charakterystyka) (funkcjonowania|postepow|efektow|umiejetnosci)|osiagniete (efekty|postepy)|^postepy/, 'marks.areas'], [/wnioski|zalecenia|rekomendacje|kierunki dalszej/, 'marks.recommendations'], [/podsumowanie/, 'marks.summary'],
   [/^(okres|za okres)( oceny| objety ocena)?$/, 'doc.period'], [/^rok( |$)/, 'doc.year'], [/^miesiac/, 'doc.month'], [/^data( (sporzadzenia|oceny|dokumentu|wypelnienia|opracowania))?$|miejscowosc i data/, 'doc.date'], [/^miejscowosc$/, 'wtz.city'],
-  [/^(osoba )?(sporzadz|opracowa|wypelni|oceny dokona|przygotowa|prowadzac)\w*( przez)?$|^(terapeuta|instruktor|psycholog|logopeda|rehabilitant)( \w+){0,3}$|autor/, 'wtz.author'], [/^(nazwa )?(warsztat|placowk|wtz)/, 'wtz.name']
+  [/^(osoba )?(sporzadz|opracowa|wypelni|oceny dokona|przygotowa|prowadzac)\w*( a)?( przez)?$|^(terapeuta|instruktor|psycholog|logopeda|rehabilitant)( \w+){0,3}$|autor/, 'wtz.author'], [/^(nazwa )?(warsztat|placowk|wtz)/, 'wtz.name']
 ];
+// w planach i programach grupy te same etykiety znaczą co innego niż w karcie uczestnika
+const GROUP_SOURCE = [[/(przewidywan|oczekiwan|spodziewan)\w* (efekt|rezultat)|^efekty/, 'plan.effects'], [/(^| )cele?( |$)/, 'plan.goals'], [/temat|tresci|zakres (dzialan|zajec)|(rodzaj|plan|propozycj)\w* zajec|^zajecia/, 'plan.topics'], [/metod|form\w* pracy/, 'plan.methods'], [/material|pomoce|srodki dydaktyczne/, 'plan.materials']];
+function forGroup(fields) {
+  for (const f of fields) { if (!['text', 'long'].includes(f.type) || (f.source && !/^(marks\.|person\.(goals|adaptations))/.test(f.source))) continue; const l = squash(f.label); f.source = (GROUP_SOURCE.find(([rx]) => rx.test(l)) || [])[1] || ''; if (f.source) f.type = 'long'; }
+  return fields;
+}
 function sourceFor(label) { const l = squash(label); for (const [rx, s] of LABEL_SOURCE) if (rx.test(l)) return s; return ''; }
 
 // ───────────── wykrywanie pól ─────────────
@@ -108,6 +125,7 @@ function detector(person, others) {
     if (o.inflected) f.inflected = true;
     if (o.form) f.form = o.form;
     if (o.cols) f.cols = o.cols;
+    if (o.rows) f.rows = o.rows;
     if (o.type === 'check') f.on = !!o.on;
     fields.push(f);
     if (key) byKey.set(key, f.id);
@@ -183,7 +201,7 @@ function detector(person, others) {
     }
     return best && (/[:]\s*$/.test(best.pre) || best.score >= Math.min(12, squash(text).length * 0.4)) ? best : null;
   };
-  return { fields, field, inline, same, diff, names, count };
+  return { fields, field, inline, same, diff, names, count, get: D0 };
 }
 
 const isUpper = (t) => { const l = t.replace(/[^\p{L}]/gu, ''); return l.length > 3 && l === l.toUpperCase(); };
@@ -195,6 +213,9 @@ function headingLike(p) {
   if (p.bold && !/[.]$/.test(t)) return true;
   return /:$/.test(t) && t.length < 100;
 }
+
+// jak w kolumnie tabeli zapisano dzień: „3.11”, „03.11.2026”, „poniedziałek”
+const dayForm = (t) => (/^\d{1,2}\.\d{1,2}\.?$/.test(t || '') ? 'dm' : /^\d{1,2}\.\d{1,2}\.\d{4}( ?r\.)?$/.test(t || '') ? 'dmr' : /^(poniedzia[lł]ek|wtorek|[sś]roda|czwartek|pi[aą]tek)$/i.test(t || '') ? 'dzien' : '');
 
 // structure → { parts (z segs), fields, tables }; person – dane osoby z dokumentu; others – teksty akapitów innych egzemplarzy
 function detect(structure, { person = null, others = [] } = {}) {
@@ -211,11 +232,12 @@ function detect(structure, { person = null, others = [] } = {}) {
 
   const flow = (blocks, ctx) => {
     let head = ctx.head || '', run = null, seen = 0, titled = false;
+    let runList = false, gap = [], dots = null; // punkty czy zwykły tekst; puste akapity między akapitami opisu; pole z kropkami w poprzednim wierszu
     blocks.forEach((b, bi) => {
       if (b.k === 't') { run = null; tableIn(b, head); return; }
       const t = b.text.trim();
-      if (!t) { b.segs = []; return; }
-      seen++;
+      if (!t) { b.segs = []; if (run) gap.push(b); dots = null; return; }
+      seen++; const before = gap; gap = []; const dotted = dots; dots = null;
       const nextText = ((blocks[bi + 1] || {}).text || '');
       const personal = D.count(b.text) >= 2; // zdanie z danymi osoby („Pan … ur. … zam. …”) – pola wewnątrz zdania
       const opts = { ri: ctx.body ? seen : 99, next: nextText, personal };
@@ -235,11 +257,23 @@ function detect(structure, { person = null, others = [] } = {}) {
       const variable = !personal && !special && !signature && head && (D.same ? !D.diff(b.text) : (long || item || mentions(t) || (/[.!]$/.test(t) && run)));
       if (variable) {
         // kolejne akapity opisu pod tym samym nagłówkiem tworzą jedno pole
-        if (run) { b.removed = true; whole(b, run); return; }
-        run = D.field(head, { type: 'long', source: sourceFor(head) }); whole(b, run); return;
+        const mark = (/^([-–•*▪]|\d{1,2}[.)]|[a-z][)])\s+/.exec(t) || [])[1] || ''; const list = !!b.list;
+        if (run && runList === list) {
+          b.removed = true; whole(b, run); const f = D.get(run);
+          if (before.length) { f.gap = true; before.forEach((x) => { x.removed = true; x.gapOf = run; }); }
+          if (!mark) delete f.item;
+          return;
+        }
+        // opis zwykłym tekstem, a pod nim punkty: dwa pola, żeby każde zachowało swój wygląd
+        const next = !!run; run = D.field(next ? `${head} – ${list ? 'punkty' : 'opis'}` : head, { type: 'long', source: next ? '' : sourceFor(head) }); runList = list; whole(b, run); if (list) D.get(run).list = true;
+        if (mark) D.get(run).item = /\d/.test(mark) ? '1' + mark.slice(-1) : /[a-z]/.test(mark) ? 'a)' : mark;
+        return;
       }
       run = null;
+      // kilka wierszy samych kropek pod sobą to jedno miejsce na dłuższy wpis
+      if (dotted && special && !t.replace(BLANK, '').trim() && !/podpis|pieczę|pieczat/i.test(nextText)) { const f = D.get(dotted); f.blank += '\n' + t; f.type = 'long'; b.removed = true; whole(b, dotted); dots = dotted; return; }
       let ranges = D.inline(b.text, head, opts);
+      const tail = ranges[ranges.length - 1]; if (tail && tail.to >= b.text.trimEnd().length && D.get(tail.f).blank) dots = tail.f;
       if (D.same && !ranges.length && !special && !signature) { const d = D.diff(b.text); if (d && d.pre.length + d.suf.length < b.text.length) { const label = cleanLabel(d.pre) || head; ranges = [{ from: d.pre.length, to: b.text.length - d.suf.length, f: D.field(label, { source: sourceFor(label), type: b.text.length - d.pre.length > 60 ? 'long' : 'text' }) }]; } }
       set(b, ranges);
     });
@@ -265,7 +299,13 @@ function detect(structure, { person = null, others = [] } = {}) {
     const h0 = texts[0] || [];
     const headRow = R.length >= 2 && R[0].length >= 2 && h0.every((x) => x && x.length < 70 && !BLANK.test(x)) && (R[0].every((c) => c.blocks.every((b) => b.k !== 'p' || !b.text.trim() || b.bold)) && R[1].some((c) => c.blocks.some((b) => b.k === 'p' && (!b.text.trim() || !b.bold))) || /^l\.?\s?p\.?$/i.test(h0[0]) || h0.length >= 3);
     BLANK.lastIndex = 0;
-    const kv = !headRow && R.length >= 1 && R.every((r) => r.length % 2 === 0) && R.filter((r) => r.length >= 2).length === R.length && cols <= 4 && texts.filter((r) => r[0] && r[0].length < 90).length >= R.length * 0.7 && !/podpis/i.test(texts.flat().join(' '));
+    // pary „etykieta | wartość” (też po dwie w wierszu): etykiety są rozpoznane, mają dwukropek albo wyróżnia je tło lub pogrubienie
+    const isLabel = (x) => !!x && x.length < 90 && (/:$/.test(x) || !!sourceFor(x));
+    const marked = (c) => !!c.fill || (c.blocks.some((b) => b.k === 'p' && b.text.trim()) && c.blocks.every((b) => b.k !== 'p' || !b.text.trim() || b.bold));
+    const even = R.every((r) => r.length % 2 === 0) && cols <= 6; const odd = (r) => r.filter((_, i) => i % 2); const evn = (r) => r.filter((_, i) => !(i % 2));
+    const pairs = even && !/podpis/i.test(texts.flat().join(' ')) && texts.every((r) => r[0] && r[0].length < 90) && odd(h0).filter(isLabel).length === 0
+      && ((R.length > 1 && R.every((r, ri) => evn(r).every((c, i) => marked(c) || !texts[ri][i * 2]) && odd(r).every((c) => !marked(c)))) || texts.filter((r) => isLabel(r[0])).length >= R.length * 0.6);
+    const kv = pairs || !headRow && R.length >= 1 && R.every((r) => r.length % 2 === 0) && R.filter((r) => r.length >= 2).length === R.length && cols <= 4 && texts.filter((r) => r[0] && r[0].length < 90).length >= R.length * 0.7 && !/podpis/i.test(texts.flat().join(' '));
     if (kv) { R.forEach((r, ri) => { for (let c = 0; c + 1 < r.length; c += 2) { const label = texts[ri][c]; fixedCell(r[c], label); if (label) cellField(r[c + 1], label); else fixedCell(r[c + 1], head); } }); return; }
     if (headRow && uniform) {
       const lp = /^(l\.?\s?p\.?|nr)$/i.test(h0[0]) ? 0 : -1; const c0 = lp === 0 ? 1 : 0;
@@ -276,7 +316,8 @@ function detect(structure, { person = null, others = [] } = {}) {
       const asForm = D.same ? commonFirst : (crit && distinct) || (distinct && texts.slice(1).every((r) => r.slice(c0 + 1).every((x) => !x)));
       R[0].forEach((c, i) => fixedCell(c, h0[i]));
       if (asForm) { R.slice(1).forEach((r, ri) => r.forEach((c, ci) => (ci <= c0 ? fixedCell(c, h0[ci]) : cellField(c, `${cleanLabel(first[ri])} – ${h0[ci]}`, { source: '', type: 'text' })))); return; }
-      const f = D.field(head || h0[c0], { type: 'table', cols: h0.map((x, i) => ({ label: x.replace(/\s+/g, ' '), auto: i === lp })) });
+      const name = cleanLabel(head || h0[c0]); const body = texts.slice(1);
+      const f = D.field(D.fields.some((x) => x.label === name) ? `${name} – tabela` : name, { type: 'table', rows: R.length - 1, cols: h0.map((x, i) => { const d = dayForm((body.find((r) => r[i]) || [])[i]); return { label: x.replace(/\s+/g, ' '), auto: i === lp, ...(d ? { d } : {}) }; }) });
       tables.push({ t: tb.t, field: f, header: 1 }); tb.repeat = f;
       R.slice(1).forEach((r) => r.forEach((c) => c.blocks.forEach((b) => { if (b.k === 'p') b.segs = b.text ? [{ t: b.text, n: b.text.length }] : []; })));
       return;
@@ -295,17 +336,48 @@ function detect(structure, { person = null, others = [] } = {}) {
 
   let head = '';
   for (const part of structure) head = flow(part.blocks, { head: part.part === 'body' ? head : '', fixed: part.part !== 'body', body: part.part === 'body' }) || head;
+  keepForm(structure, D);
   return { parts: structure, fields: used(structure, D.fields), tables };
 }
 const paragraphs = (parts) => { const out = []; const walk = (bs) => bs.forEach((b) => { if (b.k === 'p') out.push(b); else b.rows.forEach((r) => r.forEach((c) => walk(c.blocks))); }); parts.forEach((p) => walk(p.blocks)); return out; };
 const used = (parts, fields) => { const ids = new Set(paragraphs(parts).flatMap((p) => (p.segs || []).map((s) => s.f).filter(Boolean))); return fields.filter((f) => ids.has(f.id) || f.type === 'table'); };
+
+// ── forma wpisu we wzorze ──
+// Zapamiętuje zapis daty („30.06.2026”, „30 czerwca 2026 r.”), wielkie litery i długość opisu – bez samej treści.
+const DATED = { 'person.birthDate': (c) => (c.person || {}).birthDate, 'person.disIssued': (c) => dis(c).issued, 'person.disValid': (c) => dis(c).validUntil, 'person.admission': (c) => (c.person || {}).admission, 'doc.date': (c) => c.doc.date, 'doc.from': (c) => c.doc.from, 'doc.to': (c) => c.doc.to };
+function formOf(f, text) {
+  const t = String(text || '').trim();
+  if (DATED[f.source]) {
+    const m = /^(?:(\d{4}-\d{2}-\d{2})|\d{1,2}\s*([.\-/])\s*\d{1,2}\s*[.\-/]\s*\d{4}|\d{1,2}\s+\p{L}+\s+\d{4})(\s*(?:r\.|roku))?$/u.exec(t);
+    return m ? { df: m[1] ? 'iso' : m[2] || 'slownie', ...(m[3] ? { dr: m[3] } : {}) } : null;
+  }
+  const l = t.replace(/[^\p{L}]/gu, '');
+  return /^(person\.(fullName|lastFirst|firstName|lastName|kind|workshop|degree)|wtz\.|doc\.month)/.test(f.source) && l.length > 2 ? (l === l.toUpperCase() ? { up: true } : {}) : null;
+}
+const formDate = (iso, f) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); if (!m) return String(iso || ''); const s = f.df === 'iso' ? m[0] : f.df === 'slownie' ? `${+m[3]} ${X.MONTHS_GEN[+m[2] - 1]} ${m[1]}` : [m[3], m[2], m[1]].join(f.df); return s + (f.dr || ''); };
+function keepForm(parts, D) {
+  const seen = new Map(), size = new Map();
+  for (const p of paragraphs(parts)) for (const s of p.segs || []) {
+    const f = s.f && D.get(s.f); if (!f || f.type === 'table' || f.type === 'check') continue;
+    if (f.type === 'long' && !BLANK.test(s.o || '')) { const z = size.get(f) || { chars: 0, paras: 0 }; z.chars += (s.o || '').trim().length; z.paras++; size.set(f, z); }
+    BLANK.lastIndex = 0;
+    const form = formOf(f, s.o); if (!form) continue;
+    const key = JSON.stringify(form); const known = seen.get(f.id) || new Map(); seen.set(f.id, known);
+    if (!known.size) Object.assign(f, form);
+    // te same dane zapisane w druku na dwa sposoby (np. NAZWISKO w tytule i Nazwisko w tekście) = dwa pola
+    if (known.size && !known.has(key)) { const id = D.field(f.label, { inflected: f.inflected, type: 'text' }); const g = D.get(id); Object.assign(g, { source: f.source, label: `${f.label} (${form.df ? 'inny zapis' : form.up ? 'wielkimi literami' : 'zwykłym pismem'})` }, form); known.set(key, id); }
+    if (!known.has(key)) known.set(key, f.id);
+    s.f = known.get(key);
+  }
+  for (const [f, z] of size) f.shape = z;
+}
 
 // Odczyt zapisanego szablonu: znaczniki {{f1}} w tekście → segmenty pól
 function parseTemplate(structure, tpl) {
   const ids = new Map(tpl.fields.map((f) => [f.id, f]));
   const rep = new Map((tpl.tables || []).map((t) => [t.t, t]));
   const walk = (bs) => bs.forEach((b) => {
-    if (b.k === 't') { const r = rep.get(b.t); if (r) b.repeat = r.field; b.rows.forEach((row) => row.forEach((c) => walk(c.blocks))); return; }
+    if (b.k === 't') { const r = rep.get(b.t); if (r) { b.repeat = r.field; b.saved = true; } b.rows.forEach((row) => row.forEach((c) => walk(c.blocks))); return; }
     b.segs = []; let pos = 0;
     for (const m of b.text.matchAll(/\{\{(f\d+)(?:\.\d+)?\}\}/g)) { if (!ids.has(m[1])) continue; if (m.index > pos) b.segs.push({ t: b.text.slice(pos, m.index), n: m.index - pos }); b.segs.push({ f: m[1], n: m[0].length }); pos = m.index + m[0].length; }
     if (pos < b.text.length) b.segs.push({ t: b.text.slice(pos), n: b.text.length - pos });
@@ -351,8 +423,15 @@ function apply(pkg, edits, fields, tables) {
     const data = rows.slice(r.header || 1).filter((tr) => DOCX.cellsOf(tr).length === n);
     if (!data.length) continue;
     data.forEach((tr) => XML.all(tr, 'w:p').forEach((p) => inRepeat.add(p)));
-    DOCX.cellsOf(data[0]).forEach((tc, i) => { const ps = XML.children(tc, 'w:p'); if (!ps.length) return; tc.kids = tc.kids.filter((k) => k.n === 'w:tcPr' || k === ps[0]); DOCX.replaceRange(ps[0], 0, DOCX.paraText(ps[0]).length, `{{${f.id}.${i}}}`); });
-    for (const tr of data.slice(1)) { const par = parentOf(tbl, tr); par.kids.splice(par.kids.indexOf(tr), 1); }
+    // zostają wszystkie wiersze wzoru, każdy ze swoją wysokością i tłem; pusta komórka bierze czcionkę z tej samej kolumny
+    const look = f.cols.map((_, i) => { for (const tr of data) { const r = XML.all(DOCX.cellsOf(tr)[i], 'w:r').find((x) => XML.child(x, 'w:t')); if (r) return XML.child(r, 'w:rPr') || null; } return null; });
+    for (const tr of data) DOCX.cellsOf(tr).forEach((tc, i) => {
+      const ps = XML.children(tc, 'w:p'); if (!ps.length) return;
+      tc.kids = tc.kids.filter((k) => k.n === 'w:tcPr' || k === ps[0]);
+      const old = DOCX.paraText(ps[0]); DOCX.replaceRange(ps[0], 0, old.length, `{{${f.id}.${i}}}`);
+      const r = !old && look[i] && XML.all(ps[0], 'w:r').find((x) => XML.child(x, 'w:t')); if (r) r.kids = [XML.clone(look[i]), ...r.kids.filter((k) => k.n !== 'w:rPr')];
+    });
+    f.rows = data.length;
   }
   const gone = [];
   for (const [i, e] of Object.entries(edits)) {
@@ -367,11 +446,12 @@ function apply(pkg, edits, fields, tables) {
 }
 
 // dane osobowe, które zostały w stałej treści: [{ i, text, what }]
-function leaks(pkg, person, known = []) {
+const leaks = (pkg, person, known) => leaksIn(pkg.paras.map(DOCX.paraText), person, known);
+function leaksIn(texts, person, known = []) {
   const out = [];
   const surnames = known.filter((p) => p.lastName && p.lastName.length > 3 && !(person && p.lastName === person.lastName)).map((p) => p.lastName);
-  pkg.paras.forEach((p, i) => {
-    const text = DOCX.paraText(p).replace(/\{\{f\d+(\.\d+)?\}\}/g, ' ');
+  texts.forEach((raw, i) => {
+    const text = raw.replace(/\{\{(?:f\d+(\.\d+)?|=\d+)\}\}/g, ' ');
     if (!text.trim()) return;
     const what = person ? DOC.findLeaks(text, { ...person, disability: person.disNumber ? { number: person.disNumber } : null }) : (/(?<!\d)\d{11}(?!\d)/.test(text) ? ['numer PESEL'] : []);
     if (person) for (const [c, rx] of PEOPLE.KINDS) if ((person.codes || []).includes(c) && rx.test(plain(text)) && DOC.CODES[c] && text.length > 30 && !/symbol|☐|☒/i.test(text)) what.push('rodzaj niepełnosprawności (rozpoznanie)');
@@ -385,7 +465,9 @@ function leaks(pkg, person, known = []) {
 
 const DEG_FORM = { znaczny: 'znaczn', umiarkowany: 'umiarkowan', lekki: 'lekk' };
 function fieldAuto(f, ctx) {
-  const s = SOURCE.get(f.source); const v = s ? String(s.get(ctx) || '').trim() : '';
+  const s = SOURCE.get(f.source); let v = s ? String(s.get(ctx) || '').trim() : '';
+  if (v && f.df && DATED[f.source]) v = formDate(DATED[f.source](ctx), f);
+  if (f.up) v = v.toLocaleUpperCase('pl');
   return f.form && DEG_FORM[v] ? DEG_FORM[v] + (v === 'lekki' ? { ego: 'iego', ym: 'im' }[f.form] : f.form) : v; // „o znacznym”, „do znacznego”
 }
 
@@ -408,23 +490,52 @@ function refresh(doc, tpl, ctx) {
   const c = { ...ctx, doc };
   for (const f of tpl.fields) {
     const cur = D[f.id];
-    if (f.type === 'check') { if (!cur) D[f.id] = { on: false }; } else if (f.type === 'table') { if (!cur || !Array.isArray(cur.rows)) D[f.id] = { rows: [f.cols.map(() => ''), f.cols.map(() => ''), f.cols.map(() => '')] }; } else if (!cur || cur.auto !== false) { const mk = f.type === 'text' && markAuto(f, c); D[f.id] = { text: mk || fieldAuto(f, c), auto: true, ...(mk ? { mark: true } : {}) }; }
+    if (f.type === 'check') { if (!cur) D[f.id] = { on: false }; } else if (f.type === 'table') {
+      if (cur && Array.isArray(cur.rows) && !cur.auto) continue;
+      const rows = CONTENT.tableRows(f, c) || []; while (rows.length < (f.rows || 3)) rows.push(f.cols.map(() => ''));
+      D[f.id] = { rows, auto: true };
+    } else if (!cur || cur.auto !== false) { const mk = f.type === 'text' && markAuto(f, c); D[f.id] = { text: mk || CONTENT.fit(f, fieldAuto(f, c), () => SOURCE.get('marks.summary').get(c)), auto: true, ...(mk ? { mark: true } : {}) }; }
   }
   return doc;
 }
 
+// Wartość pola w formie ze wzoru: puste miejsce zostaje wykropkowane, wpis w punktach dostaje punktory takie jak w druku.
+const ITEM = /^\s*(?:[-–•*▪]|\d{1,2}[.)]|[a-z][)])\s+/;
+function valueOf(f, data) {
+  const d = (data || {})[f.id] || {};
+  if (f.type === 'check') return d.on ? DOCX.BOX_ON : DOCX.BOX_OFF;
+  const t = String(d.text == null ? '' : d.text).replace(/\r/g, '').replace(/\s+$/, '');
+  if (!t) return f.blank || '';
+  if (!f.item) return t;
+  return t.split('\n').filter((l) => l.trim()).map((l, i) => `${f.item[0] === '1' ? i + 1 + f.item.slice(1) : f.item[0] === 'a' ? String.fromCharCode(97 + (i % 26)) + f.item.slice(1) : f.item} ${l.replace(ITEM, '').trim()}`).join('\n');
+}
+// Wiersze tabeli: tyle, ile miał druk (puste też), chyba że wpisano więcej albo użytkownik usunął zbędne.
+function rowsFor(f, data) {
+  const all = ((data || {})[f.id] || {}).rows || [];
+  const rows = all.filter((r) => r.some((x, i) => String(x || '').trim() && !(f.cols[i] || {}).auto));
+  const least = f.rows ? Math.min(all.length || f.rows, f.rows) : rows.length ? 0 : 2;
+  while (rows.length < least) rows.push(f.cols.map(() => ''));
+  return rows;
+}
+const protoAt = (i, n) => (i < n ? i : n < 2 ? 0 : n - 1 - ((i - n + 1) % 2));
+// przybliżona szerokość tekstu w czcionce proporcjonalnej, w szerokościach spacji
+const wide = (s) => [...s].reduce((n, c) => n + (/[.\s,:;'|ijlI]/.test(c) ? 1 : c === '…' ? 3.6 : 2), 0);
+
 function fill(pkg, tpl, data) {
   const F = new Map(tpl.fields.map((f) => [f.id, f]));
-  const val = (f) => { const d = (data || {})[f.id] || {}; if (f.type === 'check') return d.on ? DOCX.BOX_ON : DOCX.BOX_OFF; const t = String(d.text == null ? '' : d.text).replace(/\r/g, '').replace(/\s+$/, ''); return t || f.blank || ''; };
+  const val = (f) => valueOf(f, data);
+  const done = new Set();
   // tabele z dowolną liczbą wierszy
   for (const part of pkg.parts) for (const tbl of XML.all(part.tree, 'w:tbl')) for (const tr of DOCX.rowsOf(tbl)) {
     const m = /\{\{(f\d+)\.\d+\}\}/.exec(DOCX.cellsOf(tr).map((tc) => XML.all(tc, 'w:p').map(DOCX.paraText).join('')).join(' '));
     const f = m && F.get(m[1]);
     if (!f || f.type !== 'table') continue;
-    let rows = (((data || {})[f.id] || {}).rows || []).filter((r) => r.some((x, i) => String(x || '').trim() && !(f.cols[i] || {}).auto));
-    if (!rows.length) rows = [f.cols.map(() => ''), f.cols.map(() => '')];
-    const par = parentOf(tbl, tr); const at = par.kids.indexOf(tr);
-    const out = rows.map((r, ri) => { const c = XML.clone(tr); XML.all(c, 'w:p').forEach((p) => { const t = /\{\{f\d+\.(\d+)\}\}/.exec(DOCX.paraText(p)); if (t) { const i = Number(t[1]); DOCX.replaceRange(p, 0, DOCX.paraText(p).length, (f.cols[i] || {}).auto ? `${ri + 1}.` : String(r[i] || '')); } }); return c; });
+    if (done.has(f.id)) continue; done.add(f.id);
+    const rows = rowsFor(f, data);
+    // wzory wierszy w kolejności z druku; ponad ich liczbę powtarzają się dwa ostatnie (żeby naprzemienne tło się zgadzało)
+    const tpls = DOCX.rowsOf(tbl).filter((x) => DOCX.cellsOf(x).some((tc) => XML.all(tc, 'w:p').some((p) => new RegExp(`\\{\\{${f.id}\\.\\d+\\}\\}`).test(DOCX.paraText(p)))));
+    const par = parentOf(tbl, tr); const at = par.kids.indexOf(tr); par.kids = par.kids.filter((k) => k === tr || !tpls.includes(k));
+    const out = rows.map((r, ri) => { const c = XML.clone(tpls[protoAt(ri, tpls.length)]); XML.all(c, 'w:p').forEach((p) => { const t = /\{\{f\d+\.(\d+)\}\}/.exec(DOCX.paraText(p)); if (t) { const i = Number(t[1]); DOCX.replaceRange(p, 0, DOCX.paraText(p).length, (f.cols[i] || {}).auto ? `${ri + 1}.` : String(r[i] || '')); } }); return c; });
     par.kids.splice(at, 1, ...out);
   }
   DOCX.index(pkg);
@@ -434,7 +545,7 @@ function fill(pkg, tpl, data) {
     if (!ms.length) continue;
     // pole zajmujące cały akapit: każda linia wartości = osobny akapit o tym samym formacie
     if (ms.length === 1 && ms[0][0] === text.trim() && F.has(ms[0][1])) {
-      const lines = val(F.get(ms[0][1])).split('\n');
+      const f0 = F.get(ms[0][1]); const lines = val(f0).split('\n').flatMap((l, i) => (f0.gap && i ? ['', l] : [l]));
       if (lines.length > 1) {
         for (const part of pkg.parts) {
           const par = parentOf(part.tree, p); if (!par) continue;
@@ -445,7 +556,12 @@ function fill(pkg, tpl, data) {
         continue;
       }
     }
-    for (const m of ms.reverse()) DOCX.replaceRange(p, m.index, m.index + m[0].length, F.has(m[1]) ? val(F.get(m[1])) : '');
+    for (const m of ms.reverse()) {
+      const f = F.get(m[1]); let v = f ? val(f) : '';
+      // po wykropkowanym miejscu w tym samym wierszu jest następna rubryka („Imię: …… Data: ……”): zostaje tam, gdzie była
+      if (f && f.blank && v !== f.blank && !v.includes('\n') && /^(\s{2,}\S|\s*\p{Lu}[^:\n]{1,50}:)/u.test(text.slice(m.index + m[0].length))) v += ' '.repeat(Math.max(0, Math.min(120, wide(f.blank) - wide(v))));
+      DOCX.replaceRange(p, m.index, m.index + m[0].length, v);
+    }
   }
   DOCX.index(pkg);
   return pkg;
@@ -453,6 +569,6 @@ function fill(pkg, tpl, data) {
 // szablon z czytelnymi nazwami pól ({{Imię i nazwisko}}) – do poprawienia w Wordzie i ponownego wczytania
 const readable = (pkg, tpl) => fill(pkg, { fields: tpl.fields.map((f) => ({ ...f, blank: '' })) }, Object.fromEntries(tpl.fields.map((f) => [f.id, f.type === 'table' ? { rows: [f.cols.map((c) => c.label)] } : f.type === 'check' ? { on: false } : { text: `{{${f.label.replace(/[{}]/g, '')}}}` }])));
 
-const cleanFields = (fields) => (fields || []).filter((f) => f && /^f\d+$/.test(f.id)).map((f) => { const o = { id: f.id, label: String(f.label || 'Pole').slice(0, 120), type: ['text', 'long', 'check', 'table'].includes(f.type) ? f.type : 'text', source: SOURCE.has(f.source) ? f.source : '' }; if (f.blank) o.blank = String(f.blank).slice(0, 200); if (f.inflected) o.inflected = true; if (['ym', 'ego'].includes(f.form)) o.form = f.form; if (f.hint) o.hint = String(f.hint).slice(0, 240); if (o.type === 'table') o.cols = (f.cols || []).map((c) => ({ label: String(c.label || '').slice(0, 80), auto: !!c.auto })); return o; });
+const cleanFields = (fields) => (fields || []).filter((f) => f && /^f\d+$/.test(f.id)).map((f) => { const o = { id: f.id, label: String(f.label || 'Pole').slice(0, 120), type: ['text', 'long', 'check', 'table'].includes(f.type) ? f.type : 'text', source: SOURCE.has(f.source) ? f.source : '' }; if (f.blank) o.blank = String(f.blank).slice(0, 3000); if (['iso', 'slownie', '.', '-', '/'].includes(f.df)) o.df = f.df; if (f.df && /^\s*(r\.|roku)$/.test(f.dr || '')) o.dr = f.dr; if (f.up) o.up = true; if (f.gap) o.gap = true; if (f.list) o.list = true; if (/^([-–•*▪]|1[.)]|a\))$/.test(f.item || '')) o.item = f.item; if (f.shape && f.shape.chars > 0) o.shape = { chars: Math.round(f.shape.chars / 10) * 10 || 10, paras: Math.min(50, Math.round(f.shape.paras) || 1) }; if (f.type === 'table' && f.rows > 0) o.rows = Math.min(200, Math.round(f.rows)); if (f.inflected) o.inflected = true; if (['ym', 'ego'].includes(f.form)) o.form = f.form; if (f.hint) o.hint = String(f.hint).slice(0, 240); if (o.type === 'table') o.cols = (f.cols || []).map((c) => ({ label: String(c.label || '').slice(0, 80), auto: !!c.auto, ...(['dm', 'dmr', 'dzien'].includes(c.d) ? { d: c.d } : {}) })); return o; });
 
-module.exports = { SOURCES, SOURCE, sourceFor, detect, parseTemplate, paragraphs, apply, leaks, refresh, fill, readable, cleanFields, cleanLabel };
+module.exports = { SOURCES, SOURCE, sourceFor, forGroup, detect, parseTemplate, paragraphs, apply, leaks, leaksIn, refresh, fill, valueOf, rowsFor, protoAt, readable, cleanFields, cleanLabel };

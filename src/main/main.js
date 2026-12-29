@@ -286,13 +286,13 @@ function assessBase(a, c) {
   return { model: AS.buildAssessmentModel(a, c), title: AS.assessmentTitle(a, c.person) };
 }
 
-async function htmlToPdf(html, footer) {
+async function htmlToPdf(html, footer, header) {
   const tmp = path.join(app.getPath('temp'), `sheherezada-${crypto.randomUUID()}.html`);
   fs.writeFileSync(tmp, html, 'utf8');
   const w = new BrowserWindow({ show: false, webPreferences: { sandbox: true, javascript: false } });
   try {
     await w.loadFile(tmp);
-    return await w.webContents.printToPDF({ preferCSSPageSize: true, printBackground: true, ...(footer ? { displayHeaderFooter: true, headerTemplate: '<span></span>', footerTemplate: footer } : {}) });
+    return await w.webContents.printToPDF({ preferCSSPageSize: true, printBackground: true, ...(footer || header ? { displayHeaderFooter: true, headerTemplate: header || '<span></span>', footerTemplate: footer || '<span></span>' } : {}) });
   } finally {
     w.destroy();
     try { fs.unlinkSync(tmp); } catch (_) { /* ignore */ }
@@ -300,7 +300,8 @@ async function htmlToPdf(html, footer) {
 }
 
 async function exportFile(base, format, make) {
-  const ext = format === 'pdf' ? 'pdf' : 'docx';
+  const ext = ['pdf', 'txt'].includes(format) ? format : 'docx';
+  const [title, type] = { pdf: ['Zapisz jako PDF', 'Dokument PDF'], txt: ['Zapisz jako plik tekstowy', 'Plik tekstowy'], docx: ['Zapisz jako dokument Word', 'Dokument Word'] }[ext];
   let target;
   if (env('EXPORT_DIR')) {
     fs.mkdirSync(env('EXPORT_DIR'), { recursive: true });
@@ -309,9 +310,9 @@ async function exportFile(base, format, make) {
     const last = store.data.lastExportDir;
     const dir = last && fs.existsSync(last) ? last : app.getPath('documents');
     const save = await dialog.showSaveDialog(win, {
-      title: ext === 'pdf' ? 'Zapisz jako PDF' : 'Zapisz jako dokument Word',
+      title,
       defaultPath: path.join(dir, `${base}.${ext}`),
-      filters: [ext === 'pdf' ? { name: 'Dokument PDF', extensions: ['pdf'] } : { name: 'Dokument Word', extensions: ['docx'] }]
+      filters: [{ name: type, extensions: [ext] }]
     });
     if (save.canceled || !save.filePath) return null;
     target = save.filePath;

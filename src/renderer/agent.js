@@ -32,7 +32,7 @@ function askSource({ slot, title, scratch }) {
   s = UI.sheet({ title: mine ? 'Jak przygotować ten dokument?' : 'Masz gotowy wzór tego dokumentu?', subtitle: title, wide: true,
     body: h('div', null, h('div', { class: 'source-cards' },
       mine ? card('source-own', 'scroll', 'Użyj mojego wzoru', `„${mine.name}”`, () => { keep('own'); useOwn(); })
-        : card('source-upload', 'scan', 'Tak, mam swój wzór', 'Wrzucę dokument, który obowiązuje w naszym WTZ: Word, PDF, skan albo zdjęcie.', () => { keep('own'); upload(); }),
+        : card('source-upload', 'scan', 'Tak, mam swój wzór', 'Wrzucę dokument, który obowiązuje w naszym WTZ: Word, plik tekstowy, PDF, skan albo zdjęcie. Nowy będzie wyglądał tak samo.', () => { keep('own'); upload(); }),
       card('source-scratch', 'wand', mine ? 'Przygotuj od podstaw' : 'Nie, przygotuj od podstaw', 'Dokument powstanie z danych uczestników, dziennika ocen i banku zajęć.', () => { keep('scratch'); useScratch(); })),
     mine ? h('button', { class: 'btn plain', id: 'source-other', onclick: () => { s.close(); upload(); } }, 'Wgraj inny wzór') : null,
     agentSwitch(agent, (v) => { agent = v; }, 'Dopracuje treść, a Ty zdecydujesz, co przyjąć.', 'Dokument powstanie bez AI.'),

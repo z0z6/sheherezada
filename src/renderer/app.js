@@ -259,7 +259,7 @@ function exportedToast(r, format) {
 }
 
 function showPreview(r, title, onExport) {
-  const paper = h('div', { class: 'paper' + (r.format.landscape ? ' landscape' : ''), style: { fontFamily: r.fontCss, fontSize: r.format.size + 'pt', padding: `${r.format.marginCm}cm` }, html: r.html });
+  const paper = h('div', { class: 'paper' + (r.format.landscape ? ' landscape' : ''), style: { fontFamily: r.fontCss, fontSize: r.format.size + 'pt', padding: r.format.margin || `${r.format.marginCm}cm` }, html: r.html });
   const s = sheet({ title, subtitle: 'Tak będzie wyglądał dokument. Podział na strony może się nieznacznie różnić.', wide: true, body: h('div', { class: 'paper-wrap' }, paper),
     actions: [{ label: 'Zamknij' }, { label: 'Zapisz DOCX', onClick: () => { onExport('docx'); } }, { label: 'Zapisz PDF', kind: 'primary', onClick: () => { onExport('pdf'); } }] });
   s.panel.classList.add('preview-sheet');
@@ -1609,7 +1609,7 @@ function settingsDocs() {
       row('Plany w orientacji poziomej', toggle(T.landscapePlans !== false, (v) => save({ landscapePlans: v }, true)))
     ]),
     group('Wygląd dokumentu', [
-      row('Jednolity wygląd wszystkich dokumentów', toggle(T.skeleton !== false, (v) => save({ skeleton: v }, true)), { hint: 'Wspólny nagłówek z nazwą pracowni i terapeuty, stopka z numerem strony, ta sama czcionka i tabele – także w dokumentach wgranych przez terapeutów.' }),
+      row('Jednolity wygląd dokumentów Sheherezady', toggle(T.skeleton !== false, (v) => save({ skeleton: v }, true)), { hint: 'Wspólny nagłówek z nazwą pracowni i terapeuty, stopka z numerem strony, ta sama czcionka i tabele. Dokumenty wrzucone przez Ciebie zachowują swój wygląd.' }),
       row('Kolor pracowni w nagłówku i tabelach', toggle(T.skeletonColor !== false, (v) => save({ skeletonColor: v }, true)), { hint: 'Wyłączony: szary, dobry do druku czarno-białego.' }),
       row('Czcionka', select(['Times New Roman', 'Cambria', 'Calibri', 'Arial'].map((f) => ({ value: f, label: f })), T.font, (v) => save({ font: v }))),
       row('Rozmiar tekstu', select([10, 11, 12, 13].map((n) => ({ value: String(n), label: n + ' pt' })), String(T.fontSize), (v) => save({ fontSize: Number(v) }))),

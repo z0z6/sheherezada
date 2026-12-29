@@ -171,15 +171,16 @@ function paraInfo(p, styles) {
   const pPr = child(p, 'w:pPr');
   const us = units(p);
   const text = us.map((u) => u.text).join('');
-  let bold = 0, len = 0, size = 0;
+  let bold = 0, len = 0, size = 0, color = '', font = '';
   for (const u of us) {
     const n = u.text.trim().length;
     if (!n) continue;
     const f = runFmt(child(u.run, 'w:rPr'), p, styles);
-    len += n; if (f.b) bold += n; size = Math.max(size, f.size || 0);
+    len += n; if (f.b) bold += n; size = Math.max(size, f.size || 0); color = color || f.color || ''; font = font || f.font || '';
   }
   const jc = attr(child(pPr, 'w:jc'), 'w:val') || '';
-  return { k: 'p', i: p._i, text, align: jc === 'center' ? 'center' : jc === 'right' || jc === 'end' ? 'right' : '', bold: len > 0 && bold / len > 0.6, heading: isHeadingStyle(p), size: size || 11, list: !!child(pPr, 'w:numPr') };
+  const num = paraFmt(p, styles).num; // numeracja wprost w akapicie albo ze stylu („Lista punktowana”)
+  return { k: 'p', i: p._i, text, align: jc === 'center' ? 'center' : jc === 'right' || jc === 'end' ? 'right' : '', bold: len > 0 && bold / len > 0.6, heading: isHeadingStyle(p), size: size || 11, color, font, list: !!(num && num.id && num.id !== '0') };
 }
 
 function blocksOf(node, styles) {
@@ -190,7 +191,7 @@ function blocksOf(node, styles) {
       for (const box of all(k, 'w:txbxContent')) out.push(...blocksOf(box, styles));
     } else if (k.n === 'w:tbl') {
       const rows = [];
-      for (const tr of rowsOf(k)) rows.push(cellsOf(tr).map((tc) => { const pr = child(tc, 'w:tcPr'); const vm = child(pr, 'w:vMerge'); return { span: Number(attr(child(pr, 'w:gridSpan'), 'w:val')) || 1, merged: !!vm && attr(vm, 'w:val') !== 'restart', blocks: blocksOf(tc, styles) }; }));
+      for (const tr of rowsOf(k)) rows.push(cellsOf(tr).map((tc) => { const pr = child(tc, 'w:tcPr'); const vm = child(pr, 'w:vMerge'); const fill = attr(child(pr, 'w:shd'), 'w:fill') || ''; return { fill: /^[0-9a-f]{6}$/i.test(fill) && !/^f{6}$/i.test(fill) ? fill : '', span: Number(attr(child(pr, 'w:gridSpan'), 'w:val')) || 1, merged: !!vm && attr(vm, 'w:val') !== 'restart', blocks: blocksOf(tc, styles) }; }));
       out.push({ k: 't', t: k._t, rows });
     } else if (k.kids && !['w:sectPr'].includes(k.n)) out.push(...blocksOf(k, styles));
   }
@@ -245,6 +246,7 @@ function pPrFmt(pPr) {
   if (ind) { const l = attr(ind, 'w:left') || attr(ind, 'w:start'), r = attr(ind, 'w:right') || attr(ind, 'w:end'), fl = attr(ind, 'w:firstLine'), hg = attr(ind, 'w:hanging'); if (l != null) f.left = Number(l) / 20; if (r != null) f.right = Number(r) / 20; if (fl != null) f.first = Number(fl) / 20; if (hg != null) f.first = -Number(hg) / 20; }
   const num = child(pPr, 'w:numPr'); if (num) f.num = { id: attr(child(num, 'w:numId'), 'w:val'), lvl: Number(attr(child(num, 'w:ilvl'), 'w:val') || 0) };
   if (onOff(pPr, 'w:pageBreakBefore')) f.pageBreak = true;
+  const cs = onOff(pPr, 'w:contextualSpacing'); if (cs != null) f.tight = cs;
   return f;
 }
 function parseStyles(xml) {
@@ -268,7 +270,7 @@ function runFmt(rPr, p, styles) { return Object.assign({ size: 10 }, styles.r, .
 
 // ───────────── podgląd HTML / PDF ─────────────
 
-const FONTS = { 'Times New Roman': "'Times New Roman','Liberation Serif',Tinos,serif", Calibri: "Calibri,Carlito,'Segoe UI','Liberation Sans',Arial,sans-serif", Cambria: "Cambria,Caladea,'Times New Roman',serif", Arial: "Arial,'Liberation Sans',Helvetica,sans-serif" };
+const FONTS = { 'Times New Roman': "'Times New Roman','Liberation Serif',Tinos,serif", Calibri: "Calibri,Carlito,'Segoe UI','Liberation Sans',Arial,sans-serif", Cambria: "Cambria,Caladea,'Times New Roman',serif", Arial: "Arial,'Liberation Sans',Helvetica,sans-serif", 'Courier New': "'Courier New','Liberation Mono',Cousine,monospace" };
 const fontCss = (f) => FONTS[f] || `'${String(f || '').replace(/[^\w \-]/g, '')}','Times New Roman','Liberation Serif',serif`;
 const escH = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const HL = { yellow: '#ff0', green: '#0f0', cyan: '#0ff', magenta: '#f0f', lightGray: '#d3d3d3', darkGray: '#a9a9a9', red: '#f00', blue: '#00f' };
@@ -285,7 +287,8 @@ function parseNumbering(xml) {
   return { abs, nums };
 }
 
-async function toHtml(pkg) {
+// pages = do druku: nagłówek i stopka (jeśli to sam tekst mieszczący się w marginesie) wracają osobno, do powtórzenia na każdej stronie
+async function toHtml(pkg, { pages = false } = {}) {
   const styles = parseStyles(await readPart(pkg.zip, 'word/styles.xml'));
   const numbering = parseNumbering(await readPart(pkg.zip, 'word/numbering.xml'));
   const counters = {};
@@ -310,6 +313,7 @@ async function toHtml(pkg) {
     if (f.hl) css.push(`background:${HL[f.hl] || '#ff0'}`); if (f.va) css.push(`vertical-align:${f.va === 'superscript' ? 'super' : 'sub'}`);
     return css.join(';').replace(/"/g, "'");
   };
+  const pageNo = (what) => `<span class="${what === 'PAGE' ? 'pageNumber' : 'totalPages'}">1</span>`;
   const image = (node, rels) => {
     let out = '';
     for (const blip of all(node, 'a:blip')) {
@@ -320,8 +324,9 @@ async function toHtml(pkg) {
     for (const im of all(node, 'v:imagedata')) { const src = rels[attr(im, 'r:id')]; const w = /width:([\d.]+)pt/.exec(attr(all(node, 'v:shape')[0], 'style') || ''); if (src) out += `<img src="${src}" style="max-width:100%;${w ? `width:${w[1]}pt;` : ''}vertical-align:bottom">`; }
     return out;
   };
-  const para = (p, rels, cell) => {
-    const pf = paraFmt(p, styles, cell && cell.p);
+  const para = (p, rels, cell, prev, next) => {
+    const pf = paraFmt(p, styles, cell && cell.p); const kin = (x) => x && x.n === 'w:p' && pStyleId(x, styles) === pStyleId(p, styles);
+    if (pf.tight) { if (kin(prev)) pf.before = 0; if (kin(next)) pf.after = 0; } // punkty listy bez odstępów między sobą
     let label = '';
     if (pf.num && pf.num.id && pf.num.id !== '0') {
       const lv = (numbering.abs[numbering.nums[pf.num.id]] || {})[pf.num.lvl];
@@ -332,7 +337,7 @@ async function toHtml(pkg) {
         if (pf.left == null) pf.left = lv.p.left; if (pf.first == null) pf.first = lv.p.first;
       }
     }
-    let inner = '', boxes = '';
+    let inner = '', boxes = ''; let code = null, hidden = false; // kod pola (np. PAGE) i jego zapisany wynik
     const walk = (n) => {
       for (const k of n.kids || []) {
         if (k.n === 'w:r') {
@@ -340,17 +345,21 @@ async function toHtml(pkg) {
           if (f.font) usedFonts[f.font] = 1;
           let t = '';
           for (const c of k.kids) {
+            const ft = c.n === 'w:fldChar' ? attr(c, 'w:fldCharType') : '';
+            if (ft === 'begin') { code = ''; hidden = false; } else if (ft === 'separate' || ft === 'end') { const num = code != null && /^\s*(PAGE|NUMPAGES)\b/.exec(code); if (num) { t += pageNo(num[1]); hidden = ft === 'separate'; } if (ft === 'end') hidden = false; code = null; } else if (c.n === 'w:instrText') { if (code != null) code += XML.textOf(c); }
+            if (hidden) continue;
             if (c.n === 'w:t') t += escH(XML.textOf(c)); else if (c.n === 'w:tab') t += '<span style="display:inline-block;min-width:1.1cm"> </span>';
             else if (c.n === 'w:br') t += attr(c, 'w:type') === 'page' ? '<span style="display:block;break-after:page"></span>' : '<br>';
             else if (c.n === 'w:sym') t += SYM[String(attr(c, 'w:char') || '').toUpperCase()] || '•'; else if (c.n === 'w:noBreakHyphen') t += '-';
             else if (['w:drawing', 'w:pict', 'w:object', 'mc:AlternateContent'].includes(c.n)) { t += image(c, rels); for (const b of all(c, 'w:txbxContent')) boxes += `<div style="border:0.5pt solid #888;padding:3pt 5pt;margin:3pt 0">${flow(b, rels)}</div>`; }
           }
           if (t) inner += `<span style="${runCss(f)}">${t}</span>`;
-        } else if (k.kids && !['w:pPr', 'w:p', 'w:tbl'].includes(k.n)) walk(k);
+        } else if (k.n === 'w:fldSimple' && /^\s*(PAGE|NUMPAGES)\b/.test(attr(k, 'w:instr') || '')) inner += `<span style="${runCss(runFmt(child(all(k, 'w:r')[0], 'w:rPr'), p, styles))}">${pageNo(/NUMPAGES/.test(attr(k, 'w:instr')) ? 'NUMPAGES' : 'PAGE')}</span>`;
+        else if (k.kids && !['w:pPr', 'w:p', 'w:tbl'].includes(k.n)) walk(k);
       }
     };
     walk(p);
-    const css = [`margin:${pf.before || 0}pt ${pf.right || 0}pt ${pf.after || 0}pt ${pf.left || 0}pt`, `text-align:${{ center: 'center', right: 'right', end: 'right', both: 'justify' }[pf.jc] || 'left'}`, `line-height:${pf.line || 1.17}`];
+    const css = [`margin:${pf.before || 0}pt ${pf.right || 0}pt ${pf.after || 0}pt ${pf.left || 0}pt`, `text-align:${{ center: 'center', right: 'right', end: 'right', both: 'justify' }[pf.jc] || 'left'}`, `line-height:${pf.line || 1.17}`, 'white-space:pre-wrap'];
     if (pf.first) css.push(`text-indent:${pf.first}pt`);
     if (pf.pageBreak && !cell) css.push('break-before:page');
     const base = runFmt(child(child(p, 'w:pPr'), 'w:rPr'), p, styles);
@@ -384,7 +393,7 @@ async function toHtml(pkg) {
     const jc = attr(child(pr, 'w:jc'), 'w:val');
     return `<table style="border-collapse:collapse;${total ? `width:${Math.min(total / 20, 760)}pt;max-width:100%;table-layout:fixed;` : 'width:100%;'}${jc === 'center' ? 'margin:0 auto;' : ''}">${total ? `<colgroup>${grid.map((g) => `<col style="width:${((g * 100) / total).toFixed(2)}%">`).join('')}</colgroup>` : ''}${html}</table>`;
   };
-  function flow(node, rels, cell) { let s = ''; for (const k of node.kids || []) { if (k.n === 'w:p') s += para(k, rels, cell); else if (k.n === 'w:tbl') s += table(k, rels); else if (k.kids && !['w:sectPr', 'w:tcPr', 'w:sdtPr'].includes(k.n)) s += flow(k, rels, cell); } return s; }
+  function flow(node, rels, cell) { let s = ''; const all = (node.kids || []).filter((k) => k.n); for (const [i, k] of all.entries()) { if (k.n === 'w:p') s += para(k, rels, cell, all[i - 1], all[i + 1]); else if (k.n === 'w:tbl') s += table(k, rels); else if (k.kids && !['w:sectPr', 'w:tcPr', 'w:sdtPr'].includes(k.n)) s += flow(k, rels, cell); } return s; }
 
   const docPart = pkg.parts.find((p) => p.name === 'word/document.xml');
   const sect = all(docPart.tree, 'w:sectPr').pop();
@@ -394,10 +403,19 @@ async function toHtml(pkg) {
   const visible = (p) => p && (paraTextAll(p.tree).trim() || all(p.tree, 'w:drawing').length || all(p.tree, 'w:pict').length);
   // nagłówek i stopka: pierwsze niepuste, wskazane w sekcji (na początku i na końcu dokumentu)
   const headers = pkg.parts.filter((p) => /header/.test(p.name)).filter(visible), footers = pkg.parts.filter((p) => /footer/.test(p.name)).filter(visible);
-  const body = [headers[0] ? `<div class="own-head" style="margin-bottom:10pt">${flow(headers[0].tree, media[headers[0].name])}</div>` : '', flow(docPart.tree, media[docPart.name]), footers[0] && !pkg.skeleton ? `<div class="own-foot" style="margin-top:14pt">${flow(footers[0].tree, media[footers[0].name])}</div>` : ''].join('');
+  // nagłówek i stopka w marginesie strony, jak w Wordzie (tylko sam tekst); gdy są wyższe niż margines, treść strony się odsuwa
+  const twips = (k, d) => (attr(mar, 'w:' + k) == null ? d : Math.abs(Number(attr(mar, 'w:' + k)))); const strip = {}; const room = {};
+  if (pages && !pkg.skeleton) for (const [k, p, side, edge] of [['head', headers[0], 'top', 'header'], ['foot', footers[0], 'bottom', 'footer']]) {
+    if (!p || all(p.tree, 'w:tbl').length || all(p.tree, 'w:drawing').length || all(p.tree, 'w:pict').length) continue;
+    const high = all(p.tree, 'w:p').reduce((n, x) => n + runFmt(child(all(x, 'w:r')[0], 'w:rPr'), x, styles).size * 1.3 * 20, 0);
+    if (high > 1700) continue;
+    room[side] = Math.max(twips(side, 1417), twips(edge, 708) + high);
+    strip[k] = `<div style="width:100%;box-sizing:border-box;padding:0 ${mm('right')} 0 ${mm('left')};margin-${side}:${Math.max(0, (twips(edge, 708) - 280) / 567).toFixed(2)}cm;font-family:${fontCss(styles.r.font || 'Times New Roman').replace(/"/g, "'")};-webkit-print-color-adjust:exact">${flow(p.tree, media[p.name]).replace(/<p style="margin:[^;]*;/g, '<p style="margin:0;')}</div>`;
+  }
+  const body = [headers[0] && !strip.head ? `<div class="own-head" style="margin-bottom:10pt">${flow(headers[0].tree, media[headers[0].name])}</div>` : '', flow(docPart.tree, media[docPart.name]), footers[0] && !pkg.skeleton && !strip.foot ? `<div class="own-foot" style="margin-top:14pt">${flow(footers[0].tree, media[footers[0].name])}</div>` : ''].join('');
   const font = styles.r.font || (styles.def && styles.map[styles.def] && styles.map[styles.def].r.font) || Object.keys(usedFonts)[0] || 'Times New Roman';
-  const page = { w: w / 567, h: ht / 567, margin: ['top', 'right', 'bottom', 'left'].map(mm).join(' ') };
-  return { body, page, landscape: w > ht, fontCss: fontCss(font) };
+  const page = { w: w / 567, h: ht / 567, margin: ['top', 'right', 'bottom', 'left'].map((k) => (room[k] ? `${(room[k] / 567).toFixed(2)}cm` : mm(k))).join(' ') };
+  return { body, page, landscape: w > ht, fontCss: fontCss(font), head: strip.head, foot: strip.foot };
 }
 const paraTextAll = (tree) => all(tree, 'w:p').map(paraText).join('\n');
 
